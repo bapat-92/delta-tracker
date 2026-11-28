@@ -162,7 +162,7 @@ h1{padding-right:170px}
 
 <div class="card wrap" id="legsCard">
   <table>
-    <thead><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Mark</th><th>Bid</th><th>Ask</th><th>P&amp;L (mark)</th><th>P&amp;L (close)</th><th title="Estimated Delta fees: entry + closing now">Fees</th><th></th></tr></thead>
+    <thead><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Mark</th><th>Bid</th><th>Ask</th><th>P&amp;L (mark)</th><th>P&amp;L (close)</th><th title="Delta fees: entry fee + closing fee if you close now. * = entry fee actually paid (from imported orders), otherwise estimated">Fees: entry + close</th><th></th></tr></thead>
     <tbody id="body"></tbody>
   </table>
   <p><button id="add">Add leg</button> <button id="closeBtn">Close position / record result</button></p>
@@ -656,6 +656,7 @@ $("body").addEventListener("change", e => {
   const tr = e.target.closest("tr"); if (!tr || !e.target.dataset.k) return;
   const L = legs[tr.dataset.i], k = e.target.dataset.k;
   L[k] = k === "s" ? e.target.value.trim() : Number(e.target.value);
+  if (k === "lots" || k === "entry" || k === "s") delete L.fee;                       // the paid entry fee no longer matches an edited leg
   save(); tick();
 });
 $("body").addEventListener("click", e => {
@@ -705,8 +706,8 @@ async function tick(){
       const pc = cp === null ? null : L.side * (cp - L.entry) * qty;
       net += pm || 0; close += pc === null ? (pm || 0) : pc;
       { const sp = num(t.spot_price) || spot || 0, lots = Number(L.lots) || 0, ex = cp === null ? mark : cp;
-        const fi = lots > 0 && sp ? feeOpt(lots, Number(L.entry) || 0, sp, lot) : 0, fo = lots > 0 && sp && ex ? feeOpt(lots, ex, sp, lot) : 0;
-        feeIn += fi; feeOut += fo; const fc = tr.querySelector(".fe"); if (fc) fc.textContent = lots > 0 ? f(fi + fo) : "–"; }
+        const fi = lots > 0 && L.fee > 0 ? Number(L.fee) : (lots > 0 && sp ? feeOpt(lots, Number(L.entry) || 0, sp, lot) : 0), fo = lots > 0 && sp && ex ? feeOpt(lots, ex, sp, lot) : 0;
+        feeIn += fi; feeOut += fo; const fc = tr.querySelector(".fe"); if (fc){ fc.textContent = lots > 0 ? f(fi) + (L.fee > 0 ? "*" : "") + " + " + f(fo) : "–"; fc.title = "Entry fee " + f(fi) + (L.fee > 0 ? " (actually paid, from your imported orders)" : " (estimate)") + " + closing fee " + f(fo) + " (estimate, if you close now at the bid/ask)"; } }
       if (num(t.spot_price)) spot = num(t.spot_price);
       tr.querySelector(".m").textContent = f(mark);
       tr.querySelector(".b").textContent = f(bid);
@@ -3433,7 +3434,7 @@ function replayFills(fills, seed, lot){
   lot = lot || 0.001;
   const ord = fills.map((x, i) => Object.assign({i}, x)).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : a.i - b.i));
   const pos = {}, closed = []; let fees = 0;
-  (seed || []).forEach(L => { const q = (L.side === -1 ? -1 : 1) * Number(L.lots); if (q && L.s){ const P = pos[L.s] || (pos[L.s] = {q: 0, e: 0}); const cur = Math.abs(P.q); P.e = cur + Math.abs(q) ? (P.e * cur + (Number(L.entry) || 0) * Math.abs(q)) / (cur + Math.abs(q)) : 0; P.q += q; } });
+  (seed || []).forEach(L => { const q = (L.side === -1 ? -1 : 1) * Number(L.lots); if (q && L.s){ const P = pos[L.s] || (pos[L.s] = {q: 0, e: 0}); const cur = Math.abs(P.q); P.e = cur + Math.abs(q) ? (P.e * cur + (Number(L.entry) || 0) * Math.abs(q)) / (cur + Math.abs(q)) : 0; P.q += q; P.fa = (P.fa || 0) + (Number(L.fee) || 0); } });   // L.fee = entry fee actually paid, when known
   ord.forEach(x => {
     fees += x.fee; const P = pos[x.s] || (pos[x.s] = {q: 0, e: 0}), pf = x.n > 0 ? (x.fee || 0) / x.n : 0;   // pf = this fill's fee per lot
     let n = x.n, matched = 0;
@@ -3454,7 +3455,7 @@ function replayFills(fills, seed, lot){
     }
     if (n > 0){ const cur = Math.abs(P.q); P.e = (P.e * cur + x.px * n) / (cur + n); P.q += x.side * n; P.fa = (P.fa || 0) + pf * n; }
   });
-  const open = Object.keys(pos).filter(k => pos[k].q !== 0).map(k => ({s: k, side: pos[k].q > 0 ? 1 : -1, lots: Math.abs(pos[k].q), entry: pos[k].e}));
+  const open = Object.keys(pos).filter(k => pos[k].q !== 0).map(k => ({s: k, side: pos[k].q > 0 ? 1 : -1, lots: Math.abs(pos[k].q), entry: pos[k].e, fee: Math.round((pos[k].fa || 0) * 100) / 100}));
   return {open, closed, fees};
 }
 function impIds(){ try { return new Set(JSON.parse(localStorage.getItem("impIds")) || []); } catch (e) { return new Set(); } }
@@ -3500,7 +3501,7 @@ function importLog(){
   if (!fills.length){ msg.textContent = "Every order in that text was already loaded."; return; }
   const lot = Number($("lot").value) || 0.001, rp = replayFills(fills, add ? legs.filter(L => Number(L.lots) > 0 && /^[CP]-/.test(L.s)) : null, lot);
   const prevLegs = legs.map(L => Object.assign({}, L));
-  const newLegs = rp.open.map(o => ({s: o.s, side: o.side, lots: o.lots, entry: Math.round(o.entry * 1e6) / 1e6}));
+  const newLegs = rp.open.map(o => ({s: o.s, side: o.side, lots: o.lots, entry: Math.round(o.entry * 1e6) / 1e6, fee: o.fee > 0 ? o.fee : undefined}));
   posCl = readPosCl(); const cids = []; let realised = 0;
   rp.closed.forEach(c => { const id = "imp-" + c.id + "-" + c.lots;
     posCl = posCl.filter(j => j.id !== id);                                                    // re-importing refreshes the entry (fees included)
