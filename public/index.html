@@ -206,7 +206,7 @@ html.exp #expBanner{display:block}
 </div>
 
 <div class="card expkeep" id="posCard">
-  <b>Current position payoff at expiry</b>
+  <b id="posTitle">Current position payoff at expiry</b>
   <div id="posNote" class="note" style="margin:4px 0">Add legs with lots to see the payoff.</div>
   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0">
     <label style="flex-direction:row;align-items:center;gap:6px;display:flex"><input id="ralarm" type="checkbox" style="width:auto"> Sound an alarm when BTC leaves the profit range</label>
@@ -4586,6 +4586,8 @@ adjEval();
     if (card.open){ loaded = false; load(); }
   };
 })();
+
+if (document.documentElement.classList.contains("exp")){ $("posTitle").textContent = "EXPERIMENT position payoff at expiry"; document.title = "Experiment zone"; }   // so copied text says which one it came from
 </script>
 </body>
 </html>
