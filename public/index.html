@@ -3475,6 +3475,7 @@ function parseDeltaCards(text){
 }
 function parseDeltaLog(text){
   { const cd = parseDeltaCards(text); if (cd.length) return {fills: cd}; }
+  if (/^(open|close)\s+(buy|sell)\s*$/im.test(text) && /^(filled|cancelled|canceled|partially filled|rejected|open|pending)\s*$/im.test(text)) return {err: "I read these as order cards, but none of them has filled lots. Cancelled or still-waiting orders don't change your position, so there was nothing to load."};
   const lines = String(text).split(/\r?\n/).filter(l => l.trim());
   if (lines.length < 2) return {err: "Paste the header row and at least one order."};
   const sep = lines[0].includes("\t") ? "\t" : ",";
