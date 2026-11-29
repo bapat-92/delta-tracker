@@ -654,6 +654,10 @@ function drawInputs(){
 function drawClosedRows(){
   const body = $("body"); if (!body) return;
   body.querySelectorAll("tr.closedrow").forEach(r => r.remove());
+  if (fut.q){                                                                                    // the open BTC futures position, as a row of the legs table
+    const lot = Number($("lot").value) || 0.001, S = lastSpotVal || 0, v = S ? futAt(S) : null, cell = x => `<td>${x}</td>`;
+    body.insertAdjacentHTML("beforeend", `<tr class="closedrow futrow" style="background:rgba(128,128,128,.08)"><td style="text-align:left">BTCUSD <span class="note">futures (perpetual), ${f(Math.abs(fut.q) * lot, 3)} BTC</span></td>${cell(fut.q > 0 ? "Buy" : "Sell")}${cell(f(Math.abs(fut.q), 0))}${cell(f(fut.e, 2))}${cell("–")}${cell(S ? f(S, 2) : "–")}${cell("–")}${cell("–")}<td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td><td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td>${cell(f(fut.fa, 2) + "*")}<td><button data-futdel="1" title="Remove the futures position from this tracker">✕</button></td></tr>`);
+  }
   if (!incClosed) return;
   const list = closedLegs(); if (!list.length) return;
   const tot = list.reduce((a, c) => a + c.pnl, 0), dash = "<td>–</td>";
@@ -668,6 +672,7 @@ $("body").addEventListener("change", e => {
   save(); tick();
 });
 $("body").addEventListener("click", e => {
+  if (e.target.dataset.futdel !== undefined){ if (confirm("Remove the futures position from this tracker? This changes nothing on Delta.")){ fut = {q: 0, e: 0, fa: 0, real: 0}; saveFut(); drawFut(); drawClosedRows(); tick(); } return; }
   if (e.target.dataset.cdel !== undefined){ posCl = readPosCl().filter(c => c.id !== e.target.dataset.cdel); savePosCl(); drawInputs(); tick(); return; }
   if (e.target.dataset.del !== undefined){ legs.splice(Number(e.target.dataset.del), 1); save(); drawInputs(); tick(); }
 });
@@ -1160,7 +1165,8 @@ const futAt = S => fut.q && S > 0 ? (S - fut.e) * fut.q * (Number($("lot").value
 const futOff = () => (fut.real || 0) - (fut.fa || 0);                                                // realised after fees, minus the entry fee of the lots still open
 function drawFut(){
   const b = $("futBox"); if (!b) return;
-  if (!fut.q && !fut.real){ b.style.display = "none"; return; }
+  try { drawClosedRows(); } catch (e) {}
+  if (fut.q || !fut.real){ b.style.display = "none"; return; }                                   // an open position shows as a row in the legs table
   const lot = Number($("lot").value) || 0.001, S = lastSpotVal, now = fut.q && S ? futAt(S) : 0;
   b.style.display = "";
   b.innerHTML = `<b>BTC futures (perpetual)</b>: ` + (fut.q ? `<b>${fut.q > 0 ? "Long" : "Short"} ${f(Math.abs(fut.q), 0)} lots</b> (${fut.q > 0 ? "+" : "-"}${f(Math.abs(fut.q) * lot, 3)} BTC) at ${f(fut.e, 2)}${S ? ` · P&L now <b class="${sg(now)}">${money(now)}</b>` : ""} · entry fee paid ${f(fut.fa, 2)}` : "no open futures") +
