@@ -681,6 +681,7 @@ $("body").addEventListener("change", e => {
   const tr = e.target.closest("tr"); if (!tr || !e.target.dataset.k) return;
   const L = legs[tr.dataset.i], k = e.target.dataset.k;
   L[k] = k === "s" ? e.target.value.trim() : Number(e.target.value);
+  if (k === "s" && isFutSym(L.s)){ absorbFutLegs(); drawInputs(); drawClosedRows(true); tick(); return; }
   if (k === "lots" || k === "entry" || k === "s") delete L.fee;                       // the paid entry fee no longer matches an edited leg
   save(); tick();
 });
@@ -700,6 +701,7 @@ async function getLeg(base, sym){
 }
 
 async function tick(){
+  if (absorbFutLegs()){ drawInputs(); try { drawClosedRows(true); } catch (e) {} }
   const base = $("base").value.replace(/\/$/, ""), lot = Number($("lot").value) || 0, limit = Number($("limit").value) || 0;
   try {
     const settled = await Promise.allSettled(legs.map(L => L.s ? getLeg(base, L.s) : Promise.resolve(null)));
@@ -1177,6 +1179,23 @@ let fut = (() => { try { return JSON.parse(localStorage.getItem("futPos")) || {q
 function saveFut(){ try { localStorage.setItem("futPos", JSON.stringify(fut)); } catch (e) {} }
 const futAt = S => fut.q && S > 0 ? (S - fut.e) * fut.q * (Number($("lot").value) || 0.001) : 0;   // open futures P&L if BTC is at S
 const futOff = () => (fut.real || 0) - (fut.fa || 0);                                                // realised after fees, minus the entry fee of the lots still open
+// a normal legs-table row typed as BTCUSD / BTCUSD FUT / BTC FUT is moved into the futures position
+const isFutSym = x => /^\s*btc(usd)?[\s_-]*(fut(ures?)?|perp(etual)?)?\s*$/i.test(String(x || ""));
+function futOrder(sd, lots, px, fee){
+  const lot = Number($("lot").value) || 0.001, q = fut.q, n0 = Math.abs(q);
+  if (!(fee >= 0) || fee === undefined) fee = Math.round(1.18 * 0.0002 * lots * lot * px * 100) / 100;
+  fut.show = true; fut.sd = sd;
+  if (!lots) return;
+  if (!q || Math.sign(q) === sd){ const n = n0 + lots; fut.e = (n0 * (fut.e || 0) + lots * px) / n; fut.q = sd * n; fut.fa = (fut.fa || 0) + fee; return; }
+  const m = Math.min(n0, lots), share = (fut.fa || 0) * (m / n0);                              // part that closes the existing position
+  fut.real = (fut.real || 0) + (px - fut.e) * Math.sign(q) * m * lot - share - fee * (m / lots); fut.fa = (fut.fa || 0) - share;
+  if (lots > n0){ fut.q = sd * (lots - n0); fut.e = px; fut.fa = fee * ((lots - n0) / lots); } else { fut.q = q + sd * m; if (!fut.q){ fut.e = 0; fut.fa = 0; } }
+}
+function absorbFutLegs(){
+  const hit = legs.filter(L => isFutSym(L.s)); if (!hit.length) return false;
+  hit.forEach(L => futOrder(L.side === -1 ? -1 : 1, Math.max(0, Math.round(Number(L.lots) || 0)), Number(L.entry) || 0, undefined));
+  legs = legs.filter(L => !isFutSym(L.s)); save(); saveFut(); return true;
+}
 const FUTQ = {mark: null, bid: null, ask: null, at: 0, busy: false};     // live BTCUSD perpetual quote from Delta's public ticker, same source as the option prices
 const futPx = () => FUTQ.mark > 0 && Date.now() - FUTQ.at < 90000 ? FUTQ.mark : (lastSpotVal || 0);
 async function futTick(){
