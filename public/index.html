@@ -85,6 +85,8 @@ h1{padding-right:170px}
   <div class="spotsub" style="font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <label style="flex-direction:row;align-items:center;gap:6px"><input id="spkOn" type="checkbox" style="width:auto"> Speak the BTC price every</label>
     <select id="spkMin" style="width:auto"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
+    <select id="spkVoice" style="width:auto;max-width:220px" title="Voice (the list comes from your device)"><option value="">Default voice</option></select>
+    <select id="spkRate" style="width:auto" title="Speed"><option value="0.8">slower</option><option value="1" selected>normal speed</option><option value="1.2">faster</option></select>
     <button id="spkTest" type="button">Test voice</button> <span class="note" id="spkNote"></span>
   </div>
   <div class="spotsub" style="font-size:12px">Spot updated <span id="spotTime">–</span> · P&amp;L updates with the legs refresh</div>
@@ -775,7 +777,9 @@ function showSpot(spot){
 
 // ---------- Spoken BTC price (browser text-to-speech, no keys, nothing leaves the page) ----------
 var spkAt = 0; let spkTimer = null, spkLock = null;
-function spkSay(txt){ try { const S = window.speechSynthesis; if (!S) return false; S.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = "en-US"; S.speak(u); return true; } catch (e) { return false; } }
+function spkSay(txt){ try { const S = window.speechSynthesis; if (!S) return false; S.cancel(); const u = new SpeechSynthesisUtterance(txt), want = $("spkVoice").value, v = want ? S.getVoices().find(x => x.voiceURI === want || x.name === want) : null;
+    if (v){ u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.rate = Number($("spkRate").value) || 1; S.speak(u); return true; } catch (e) { return false; } }
 function spkNow(){
   const s = lastSpotVal;
   if (!s || Date.now() - spkAt > 150000){ $("spkNote").textContent = "price not updating, nothing said"; return; }   // never read out an old price
@@ -790,6 +794,17 @@ async function spkSet(){
   spkTimer = setInterval(spkNow, (Number($("spkMin").value) || 1) * 60000); spkNow();
   try { if (navigator.wakeLock) spkLock = await navigator.wakeLock.request("screen"); } catch (e) {}   // keeps the screen awake so the voice keeps running
 }
+function spkVoices(){ try {
+  const S = window.speechSynthesis; if (!S) return; const vs = S.getVoices(), sel = $("spkVoice"), keep = sel.value || (localStorage.getItem("spkVoice") || "");
+  if (!vs.length) return;
+  const en = vs.filter(v => /^en/i.test(v.lang)), rest = vs.filter(v => !/^en/i.test(v.lang)), opt = v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)}${v.localService ? "" : ", online"})</option>`;
+  sel.innerHTML = `<option value="">Default voice</option>` + en.map(opt).join("") + (rest.length ? `<optgroup label="Other languages">` + rest.map(opt).join("") + `</optgroup>` : "");
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+} catch (e) {} }
+try { if (window.speechSynthesis){ setTimeout(spkVoices, 0); window.speechSynthesis.addEventListener("voiceschanged", spkVoices); } } catch (e) {}
+try { const r = localStorage.getItem("spkRate"); if (r) $("spkRate").value = r; } catch (e) {}
+$("spkVoice").onchange = () => { try { localStorage.setItem("spkVoice", $("spkVoice").value); } catch (e) {} spkSay(lastSpotVal ? Math.round(lastSpotVal).toLocaleString("en-US") : "Bitcoin"); };
+$("spkRate").onchange = () => { try { localStorage.setItem("spkRate", $("spkRate").value); } catch (e) {} };
 try { const m = localStorage.getItem("spkMin"); if (m) $("spkMin").value = m; } catch (e) {}
 $("spkOn").onchange = spkSet; $("spkMin").onchange = () => { if ($("spkOn").checked) spkSet(); else { try { localStorage.setItem("spkMin", $("spkMin").value); } catch (e) {} } };
 $("spkTest").onclick = () => { if (!spkSay(lastSpotVal ? Math.round(lastSpotVal).toLocaleString("en-US") : "price not loaded yet")) $("spkNote").textContent = "this browser has no speech"; };
