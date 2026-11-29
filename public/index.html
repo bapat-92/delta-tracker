@@ -656,11 +656,11 @@ function drawClosedRows(force){
   { const a = document.activeElement; if (!force && a && a.closest && a.closest("tr.futrow") && body.contains(a)) return; }   // don't rebuild the row while it is being edited
   body.querySelectorAll("tr.closedrow").forEach(r => r.remove());
   if (fut.q || fut.show){                                                                        // the BTC futures position, as an editable row of the legs table
-    const lot = Number($("lot").value) || 0.001, S = lastSpotVal || 0, v = fut.q && S ? futAt(S) : (S ? 0 : null), cell = x => `<td>${x}</td>`, sd = fut.q ? (fut.q > 0 ? 1 : -1) : (fut.sd || 1);
+    const lot = Number($("lot").value) || 0.001, S = futPx(), live = FUTQ.mark > 0 && Date.now() - FUTQ.at < 90000, cx = fut.q ? (fut.q > 0 ? FUTQ.bid : FUTQ.ask) : null, vc = cx > 0 ? (cx - fut.e) * fut.q * lot : null, v = fut.q && S ? futAt(S) : (S ? 0 : null), cell = x => `<td>${x}</td>`, sd = fut.q ? (fut.q > 0 ? 1 : -1) : (fut.sd || 1);
     body.insertAdjacentHTML("beforeend", `<tr class="closedrow futrow" style="background:rgba(128,128,128,.08)"><td style="text-align:left" title="BTCUSD perpetual futures, ${f(Math.abs(fut.q) * lot, 3)} BTC">BTCUSD FUT</td>` +
       `<td><select data-fk="sd"><option value="1"${sd === 1 ? " selected" : ""}>Buy</option><option value="-1"${sd === -1 ? " selected" : ""}>Sell</option></select></td>` +
       `<td><input data-fk="lots" type="number" min="0" step="1" value="${Math.abs(fut.q) || ""}" style="width:80px"></td><td><input data-fk="e" type="number" min="0" step="0.5" value="${fut.e || ""}" style="width:90px"></td>` +
-      `${cell("–")}${cell(S ? f(S, 2) : "–")}${cell("–")}${cell("–")}<td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td><td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td>` +
+      `${cell("–")}${cell(S ? f(S, 2) : "–")}${cell(live && FUTQ.bid > 0 ? f(FUTQ.bid, 1) : "–")}${cell(live && FUTQ.ask > 0 ? f(FUTQ.ask, 1) : "–")}<td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td><td class="${vc === null ? (v === null ? "" : sg(v)) : sg(vc)}">${vc === null ? (v === null ? "–" : f(v)) : f(vc)}</td>` +
       `<td><input data-fk="fa" type="number" min="0" step="0.01" value="${fut.fa || ""}" style="width:70px" title="Entry fee paid. Left empty it is estimated at 0.02% of the notional plus 18% GST."></td><td><button data-futdel="1" title="Remove the futures position from this tracker">✕</button></td></tr>`);
   }
   if (!incClosed) return;
@@ -754,7 +754,7 @@ async function tick(){
     if (spot) showSpot(spot);
     $("net").textContent = f(net); $("net").className = sg(net);
     const hasPos = legs.some(L => Number(L.lots) > 0);
-    const clOff = closedOff(), comb = net + clOff + futAt(spot), cls = hasPos ? sg(comb) : "";
+    const clOff = closedOff(), comb = net + clOff + futAt(futPx() || spot), cls = hasPos ? sg(comb) : "";
     $("spotCard").className = "card spotcard " + cls;
     $("spotPnl").textContent = hasPos ? (comb < 0 ? "-$" : "+$") + f(Math.abs(comb)) : "enter lots to see P&L";
     $("spotPnl").className = cls;
@@ -782,7 +782,7 @@ function showSpot(spot){
   setTimeout(() => { if (typeof showChg === "function") showChg(); }, 0);
   lastSpotVal = spot; spkAt = Date.now();
   checkTrigger(spot);
-  drawPosition(); try { drawFut(); } catch (e) {}
+  drawPosition(); try { drawFut(); if ((fut.q || fut.show) && Date.now() - FUTQ.at > 4000) futTick(); } catch (e) {}
   try { document.title = (typeof rngState !== "undefined" && rngState === "out" ? "⚠ " : "") + "BTC " + f(spot, 0) + " · Delta tracker"; } catch (e) {}
   if (typeof guardEval === "function") guardEval();
   if (typeof adjEval === "function") adjEval();
@@ -925,7 +925,7 @@ function showChart(){
 }
 function updateMargin(res, net){
   lastRes = res; lastNet = net;
-  { const off = closedOff(); $("clsum").textContent = off ? money(off) : "–"; $("clsum").className = off ? sg(off) : ""; const fv = futAt(lastSpotVal || 0); $("comb").textContent = money(net + off + fv); $("comb").className = sg(net + off + fv); }
+  { const off = closedOff(); $("clsum").textContent = off ? money(off) : "–"; $("clsum").className = off ? sg(off) : ""; const fv = futAt(futPx()); $("comb").textContent = money(net + off + fv); $("comb").className = sg(net + off + fv); }
   const lev = Number($("lev").value) || 1, lot = Number($("lot").value) || 0;
   let spot = null;
   for (const t of res){ if (t && num(t.spot_price)){ spot = num(t.spot_price); break; } }
@@ -1177,6 +1177,16 @@ let fut = (() => { try { return JSON.parse(localStorage.getItem("futPos")) || {q
 function saveFut(){ try { localStorage.setItem("futPos", JSON.stringify(fut)); } catch (e) {} }
 const futAt = S => fut.q && S > 0 ? (S - fut.e) * fut.q * (Number($("lot").value) || 0.001) : 0;   // open futures P&L if BTC is at S
 const futOff = () => (fut.real || 0) - (fut.fa || 0);                                                // realised after fees, minus the entry fee of the lots still open
+const FUTQ = {mark: null, bid: null, ask: null, at: 0, busy: false};     // live BTCUSD perpetual quote from Delta's public ticker, same source as the option prices
+const futPx = () => FUTQ.mark > 0 && Date.now() - FUTQ.at < 90000 ? FUTQ.mark : (lastSpotVal || 0);
+async function futTick(){
+  if (FUTQ.busy) return; FUTQ.busy = true;
+  try {
+    const t = await getLeg($("base").value.replace(/\/$/, ""), "BTCUSD"), q = t.quotes || {};
+    FUTQ.mark = num(t.mark_price); FUTQ.bid = num(q.best_bid); FUTQ.ask = num(q.best_ask); FUTQ.at = Date.now();
+    drawClosedRows();
+  } catch (e) {} finally { FUTQ.busy = false; }
+}
 function drawFut(){
   const b = $("futBox"); if (!b) return;
   try { drawClosedRows(); } catch (e) {}
