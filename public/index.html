@@ -172,7 +172,7 @@ h1{padding-right:170px}
     <thead><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Mark</th><th>Bid</th><th>Ask</th><th>P&amp;L (mark)</th><th>P&amp;L (close)</th><th title="Delta fees: entry fee + closing fee if you close now. * = entry fee actually paid (from imported orders), otherwise estimated">Fees: entry + close</th><th></th></tr></thead>
     <tbody id="body"></tbody>
   </table>
-  <p><button id="add">Add leg</button> <button id="closeBtn">Close position / record result</button></p>
+  <p><button id="add">Add leg</button> <button id="addFut">Add BTCUSD FUT</button> <button id="closeBtn">Close position / record result</button></p>
 </div>
 
 <div class="card" id="closePanel" style="display:none">
@@ -651,12 +651,17 @@ function drawInputs(){
   drawClosedRows();
 }
 // closed positions (from the journal) listed under the open legs, with their exit price
-function drawClosedRows(){
+function drawClosedRows(force){
   const body = $("body"); if (!body) return;
+  { const a = document.activeElement; if (!force && a && a.closest && a.closest("tr.futrow") && body.contains(a)) return; }   // don't rebuild the row while it is being edited
   body.querySelectorAll("tr.closedrow").forEach(r => r.remove());
-  if (fut.q){                                                                                    // the open BTC futures position, as a row of the legs table
-    const lot = Number($("lot").value) || 0.001, S = lastSpotVal || 0, v = S ? futAt(S) : null, cell = x => `<td>${x}</td>`;
-    body.insertAdjacentHTML("beforeend", `<tr class="closedrow futrow" style="background:rgba(128,128,128,.08)"><td style="text-align:left">BTCUSD <span class="note">futures (perpetual), ${f(Math.abs(fut.q) * lot, 3)} BTC</span></td>${cell(fut.q > 0 ? "Buy" : "Sell")}${cell(f(Math.abs(fut.q), 0))}${cell(f(fut.e, 2))}${cell("–")}${cell(S ? f(S, 2) : "–")}${cell("–")}${cell("–")}<td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td><td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td>${cell(f(fut.fa, 2) + "*")}<td><button data-futdel="1" title="Remove the futures position from this tracker">✕</button></td></tr>`);
+  if (fut.q || fut.show){                                                                        // the BTC futures position, as an editable row of the legs table
+    const lot = Number($("lot").value) || 0.001, S = lastSpotVal || 0, v = fut.q && S ? futAt(S) : (S ? 0 : null), cell = x => `<td>${x}</td>`, sd = fut.q ? (fut.q > 0 ? 1 : -1) : (fut.sd || 1);
+    body.insertAdjacentHTML("beforeend", `<tr class="closedrow futrow" style="background:rgba(128,128,128,.08)"><td style="text-align:left" title="BTCUSD perpetual futures, ${f(Math.abs(fut.q) * lot, 3)} BTC">BTCUSD FUT</td>` +
+      `<td><select data-fk="sd"><option value="1"${sd === 1 ? " selected" : ""}>Buy</option><option value="-1"${sd === -1 ? " selected" : ""}>Sell</option></select></td>` +
+      `<td><input data-fk="lots" type="number" min="0" step="1" value="${Math.abs(fut.q) || ""}" style="width:80px"></td><td><input data-fk="e" type="number" min="0" step="0.5" value="${fut.e || ""}" style="width:90px"></td>` +
+      `${cell("–")}${cell(S ? f(S, 2) : "–")}${cell("–")}${cell("–")}<td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td><td class="${v === null ? "" : sg(v)}">${v === null ? "–" : f(v)}</td>` +
+      `<td><input data-fk="fa" type="number" min="0" step="0.01" value="${fut.fa || ""}" style="width:70px" title="Entry fee paid. Left empty it is estimated at 0.02% of the notional plus 18% GST."></td><td><button data-futdel="1" title="Remove the futures position from this tracker">✕</button></td></tr>`);
   }
   if (!incClosed) return;
   const list = closedLegs(); if (!list.length) return;
@@ -665,6 +670,14 @@ function drawClosedRows(){
   body.insertAdjacentHTML("beforeend", rows + `<tr class="closedrow"><td colspan="8" style="text-align:left"><b>Closed legs, realised</b> <span class="note">(included in the combined P&amp;L above)</span></td><td class="${sg(tot)}"><b>${f(tot)}</b></td><td class="${sg(tot)}"><b>${f(tot)}</b></td><td></td><td></td></tr>`);
 }
 $("body").addEventListener("change", e => {
+  if (e.target.dataset.fk){
+    const row = e.target.closest("tr"), g = k => row.querySelector(`[data-fk="${k}"]`), lot = Number($("lot").value) || 0.001;
+    const sd = Number(g("sd").value) === -1 ? -1 : 1, lots = Math.max(0, Math.round(Number(g("lots").value) || 0)), px = Number(g("e").value) || 0;
+    if (e.target.dataset.fk === "fa") fut.fm = true;
+    fut.sd = sd; fut.q = lots ? sd * lots : 0; fut.e = px; fut.show = true;
+    if (fut.fm && g("fa").value !== "") fut.fa = Math.max(0, Number(g("fa").value) || 0); else { fut.fm = false; fut.fa = Math.round(1.18 * 0.0002 * lots * lot * px * 100) / 100; }
+    saveFut(); drawClosedRows(true); tick(); return;
+  }
   const tr = e.target.closest("tr"); if (!tr || !e.target.dataset.k) return;
   const L = legs[tr.dataset.i], k = e.target.dataset.k;
   L[k] = k === "s" ? e.target.value.trim() : Number(e.target.value);
@@ -672,11 +685,12 @@ $("body").addEventListener("change", e => {
   save(); tick();
 });
 $("body").addEventListener("click", e => {
-  if (e.target.dataset.futdel !== undefined){ if (confirm("Remove the futures position from this tracker? This changes nothing on Delta.")){ fut = {q: 0, e: 0, fa: 0, real: 0}; saveFut(); drawFut(); drawClosedRows(); tick(); } return; }
+  if (e.target.dataset.futdel !== undefined){ if (confirm("Remove the futures position from this tracker? This changes nothing on Delta.")){ fut = {q: 0, e: 0, fa: 0, real: 0}; saveFut(); drawFut(); drawClosedRows(true); tick(); } return; }
   if (e.target.dataset.cdel !== undefined){ posCl = readPosCl().filter(c => c.id !== e.target.dataset.cdel); savePosCl(); drawInputs(); tick(); return; }
   if (e.target.dataset.del !== undefined){ legs.splice(Number(e.target.dataset.del), 1); save(); drawInputs(); tick(); }
 });
 $("add").onclick = () => { legs.push({s:"", side:-1, lots:0, entry:0}); drawInputs(); };
+$("addFut").onclick = () => { if (!fut.q && !fut.show){ fut.show = true; fut.sd = 1; fut.e = lastSpotVal ? Math.round(lastSpotVal) : 0; saveFut(); } drawClosedRows(true); const r = document.querySelector('tr.futrow [data-fk="lots"]'); if (r) r.focus(); };
 
 async function getLeg(base, sym){
   const r = await fetch(`${base}/v2/tickers/${encodeURIComponent(sym)}`);
