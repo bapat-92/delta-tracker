@@ -59,13 +59,26 @@ h1{padding-right:170px}
 .be{color:var(--be);font-weight:800;font-size:1.3em;white-space:nowrap}
 .prng{color:var(--rng);font-weight:800;font-size:1.6em;white-space:nowrap}
 .prem{font-weight:800;font-size:1.3em}
+html.exp body > .card:not(.expkeep), html.exp #cum, html.exp h1, html.exp #expCard{display:none !important}
+#expBanner{display:none;background:rgba(255,160,0,.15);border:1px solid rgba(255,160,0,.6);border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:600}
+html.exp #expBanner{display:block}
+#expFrame{width:100%;border:0;min-height:420px;background:transparent}
 </style>
+<script>
+// Experiment zone: the same page opened as ?zone=exp keeps its own saved legs and settings (every saved key gets an "exp:" prefix), and makes no sound or notifications
+(function(){ if (!/[?&]zone=exp/.test(location.search)) return;
+  const S = Storage.prototype, g = S.getItem, st = S.setItem, rm = S.removeItem, P = "exp:";
+  S.getItem = function(k){ return g.call(this, P + k); }; S.setItem = function(k, v){ return st.call(this, P + k, v); }; S.removeItem = function(k){ return rm.call(this, P + k); };
+  document.documentElement.classList.add("exp"); try { window.AudioContext = window.webkitAudioContext = undefined; window.Notification = undefined; window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <div id="cum" title="Total P&L of closed and expired positions only. Open positions are not included.">
   <div class="cl">CLOSED P&amp;L</div><div class="cv" id="cumVal">$0</div><div class="cn" id="cumN">0 trades</div>
 </div>
 <h1>Delta India position tracker</h1>
+<div id="expBanner">EXPERIMENT ZONE: its own legs, paste box, graph and numbers. Nothing here changes your live position or its saved data.</div>
 <div id="status">Starting…</div>
 <div id="alert"></div>
 
@@ -75,7 +88,7 @@ h1{padding-right:170px}
   <p><button id="secAll">Show all</button> <button id="secNone">Hide all</button></p>
 </details>
 
-<div class="card spotcard" id="spotCard">
+<div class="card spotcard expkeep" id="spotCard">
   <div class="spotlbl">BTC SPOT</div>
   <div class="spotnum" id="spot">–</div>
   <div class="spotsub">Position P&amp;L at mark, open + closed legs: <b id="spotPnl">–</b> <span id="spotPnlSub" class="note"></span></div>
@@ -153,7 +166,7 @@ h1{padding-right:170px}
   <div>Est. margin at <span id="mlev">100</span>x<b id="mTop">–</b></div>
 </div>
 
-<div class="card" id="impCard">
+<div class="card expkeep" id="impCard">
   <b>Import from Delta order history</b>
   <p class="note" style="margin:4px 0 8px">Paste your Delta order history, or the app's order cards, or order-ticket text such as <code>S P 56800 301126 ... L price Lot</code> to add legs. Orders are replayed in time order to build the current position and the journal. Nothing is sent anywhere.</p>
   <textarea id="impText" rows="5" style="width:100%;font:12px/1.4 ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)" placeholder="Time,Contract,Qty,Side,Filled/Remaining,Exec.Price,..."></textarea>
@@ -167,7 +180,7 @@ h1{padding-right:170px}
   <div id="impOut" class="wrap"></div>
 </div>
 
-<div class="card wrap" id="legsCard">
+<div class="card wrap expkeep" id="legsCard">
   <table>
     <thead><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Mark</th><th>Bid</th><th>Ask</th><th>P&amp;L (mark)</th><th>P&amp;L (close)</th><th title="Delta fees: entry fee + closing fee if you close now. * = entry fee actually paid (from imported orders), otherwise estimated">Fees: entry + close</th><th></th></tr></thead>
     <tbody id="body"></tbody>
@@ -175,7 +188,7 @@ h1{padding-right:170px}
   <p><button id="add">Add leg</button> <button id="addFut">Add BTCUSD FUT</button> <button id="closeBtn">Close position / record result</button></p>
 </div>
 
-<div class="card" id="closePanel" style="display:none">
+<div class="card expkeep" id="closePanel" style="display:none">
   <b>Record a closed position or an expiry result</b>
   <div class="row" style="margin:8px 0">
     <label>Result type<select id="ctype"><option value="closed">Closed manually</option><option value="expired">Expired</option></select></label>
@@ -191,7 +204,7 @@ h1{padding-right:170px}
   <p class="note">Exit prices default to the closing price now (or intrinsic value at expiry). Edit them to your real fills. Fees not included.</p>
 </div>
 
-<div class="card" id="posCard">
+<div class="card expkeep" id="posCard">
   <b>Current position payoff at expiry</b>
   <div id="posNote" class="note" style="margin:4px 0">Add legs with lots to see the payoff.</div>
   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0">
@@ -214,7 +227,7 @@ h1{padding-right:170px}
   <div id="posClosed"></div>
 </div>
 
-<div class="card" id="wifCard">
+<div class="card expkeep" id="wifCard">
   <b>What-if adjustments</b>
   <div class="row" style="margin:8px 0"><button data-wp="clear">Clear</button><button id="wapply">Apply to my current position</button><button id="wundo" style="display:none">Undo last apply</button><span class="note">Results sent from the planner or the call guard appear here with the payoff chart. Apply only after you have placed the trades on Delta.</span></div>
   <div hidden>
@@ -229,7 +242,7 @@ h1{padding-right:170px}
   <div id="wchart"></div>
 </div>
 
-<div class="card" id="ticketCard">
+<div class="card expkeep" id="ticketCard">
   <b>Order list (for you to place on Delta)</b>
   <p class="note" style="margin:4px 0 8px">Turns the What-if changes into an order list with safe order, limit prices and margin-fit sizing. You place the orders yourself.</p>
   <div class="row" style="margin:8px 0">
@@ -566,7 +579,7 @@ h1{padding-right:170px}
   <div id="chart"></div>
 </div>
 
-<div class="card" id="marginCard">
+<div class="card expkeep" id="marginCard">
   <b>Margin estimate (rough)</b>
   <div class="row" style="margin:8px 0">
     <label>Leverage (x)<input id="lev" type="number" min="1" value="100"></label>
@@ -623,6 +636,12 @@ h1{padding-right:170px}
   <p><button id="applyLots">Apply lots to added sells</button> <span id="zMsg" class="note"></span></p>
   <p class="note">Lots are sized so margin (short lots × BTC per lot × spot ÷ leverage) equals your margin share of capital, split across the sells added. The estimate is rough: check Delta's order preview.</p>
 </div>
+
+<details class="card" id="expCard">
+  <summary><b>Experiment zone</b> <span class="note">a separate copy of the position section, with its own legs, paste box and graph. Your live position is not touched.</span></summary>
+  <p><button id="expCopy" type="button">Copy my live position into it</button> <button id="expClear" type="button">Clear the experiment</button> <a id="expTab" href="?zone=exp" target="_blank" rel="noopener">Open in its own tab</a></p>
+  <iframe id="expFrame" title="Experiment zone"></iframe>
+</details>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -3599,6 +3618,17 @@ function importTicket(tk){
   msg.className = "note"; msg.textContent = `Read ${tk.length} leg(s) from the order ticket text and put them in your legs table.` + (miss ? ` ${miss} of them have no lots or no price in the text, so fill those in the table.` : "") + ` Use "Undo last apply" in the What-if card to go back.`;
   out.innerHTML = `<table><thead><tr><th style="text-align:left">Contract</th><th>Side</th><th>Lots</th><th>Price</th></tr></thead><tbody>` +
     tk.map(o => `<tr><td style="text-align:left">${esc(o.s)}</td><td>${o.side === -1 ? "Sell" : "Buy"}</td><td>${o.lots ? f(o.lots, 0) : "–"}</td><td>${o.entry ? f(o.entry, 2) : "–"}</td></tr>`).join("") + `</tbody></table>`;
+  // legs with no price in the text (market orders): fetch the live price now, ask for a buy and bid for a sell
+  const need = tk.filter(o => !(o.entry > 0));
+  if (need.length) (async () => {
+    const base = $("base").value.replace(/\/$/, ""); let n = 0;
+    await Promise.all(need.map(async o => { try {
+      const t = await getLeg(base, o.s), q = t.quotes || {}, px = o.side === 1 ? num(q.best_ask) : num(q.best_bid), use = px > 0 ? px : num(t.mark_price);
+      const L = legs.find(x => x.s === o.s && (x.side === -1 ? -1 : 1) === o.side);
+      if (use > 0 && L && !(Number(L.entry) > 0)){ L.entry = use; n++; }
+    } catch (e) {} }));
+    if (n){ save(); drawInputs(); tick(); msg.textContent += ` Entry prices for ${n} leg(s) were filled from the live ${"ask for buys and bid for sells"}; change them if your fills differ.`; }
+  })();
 }
 function importLog(){
   const msg = $("impMsg"), out = $("impOut"); msg.className = "note"; out.innerHTML = "";
@@ -4077,7 +4107,7 @@ const SECTIONS = [
   ["spotCard", "BTC spot"], ["syncCard", "Cloud sync"], ["settingsCard", "Settings"], ["dfCard", "Delta filter"], ["summaryCard", "P&L summary"],
   ["impCard", "Import from Delta"], ["legsCard", "Legs table"], ["posCard", "Position payoff chart"], ["h24Card", "P&L, last 24 hours"], ["wifCard", "What-if adjustments"], ["ticketCard", "Order list"], ["adjCard", "Adjustment trigger"], ["guardCard", "Call-side guard"], ["journalCard", "Journal"], ["finderCard", "Strike finder"], ["volCard", "BTC move check"],
   ["histCard", "Download historical data"], ["backCard", "Strike backtest"], ["batCard", "Inverted Batman"], ["nbCard", "Not-inverted Batman"], ["hvCard", "Hourly move study"], ["trigCard", "Move trigger"],
-  ["marginCard", "Margin estimate"], ["slCard", "Stop-loss"], ["sizeCard", "Position sizing"]
+  ["marginCard", "Margin estimate"], ["slCard", "Stop-loss"], ["sizeCard", "Position sizing"], ["expCard", "Experiment zone"]
 ];
 const HIDE_DEFAULT = ["settingsCard"];
 const secHidden = id => secPref[id] === undefined ? HIDE_DEFAULT.includes(id) : secPref[id] === false;
@@ -4537,6 +4567,24 @@ loadExpiries();
 drawPosition();
 guardStart();
 adjEval();
+
+// ---------- Experiment zone (iframe of this same page with ?zone=exp) ----------
+(function(){
+  const card = $("expCard"), fr = $("expFrame"); if (!card || !fr) return;
+  let loaded = false;
+  const load = () => { fr.src = location.pathname + "?zone=exp&t=" + Date.now(); loaded = true; };
+  card.addEventListener("toggle", () => { if (card.open && !loaded) load(); });
+  setInterval(() => { try { const d = fr.contentDocument; if (d && d.documentElement) fr.style.height = Math.max(420, d.documentElement.scrollHeight + 12) + "px"; } catch (e) {} }, 1000);
+  $("expCopy").onclick = () => {
+    try { localStorage.setItem("exp:legs", JSON.stringify(legs)); localStorage.setItem("exp:futPos", JSON.stringify(fut)); localStorage.setItem("exp:posCl", JSON.stringify(readPosCl())); localStorage.removeItem("exp:legsPrev"); } catch (e) {}
+    loaded = false; if (card.open) load(); else card.open = true;
+  };
+  $("expClear").onclick = () => {
+    if (!confirm("Clear everything in the experiment zone? Your live position is not touched.")) return;
+    ["legs", "futPos", "posCl", "legsPrev", "journal"].forEach(k => { try { localStorage.removeItem("exp:" + k); } catch (e) {} });
+    if (card.open){ loaded = false; load(); }
+  };
+})();
 </script>
 </body>
 </html>
