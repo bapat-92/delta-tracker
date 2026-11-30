@@ -483,11 +483,11 @@ html.exp #expBanner{display:block}
 </div>
 <div class="card" id="msCard">
   <b>Monthly study: download and test month by month</b>
-  <p class="note" style="margin:4px 0 8px">Runs the backtest below one calendar month at a time, in series, using Delta's public prices (no key, nothing is traded), and keeps only the totals of each month so memory stays small. Uses the settings of the Inverted Batman card (lots, minimum profit, equidistant). Results are scaled to $5,000 of margin per trade so months and the lab are comparable. 2 years of 1-minute prices is a long download; keep this tab open, press Stop to pause, and start again from the next month.</p>
+  <p class="note" style="margin:4px 0 8px">Runs the backtest below one calendar month at a time, in series, using Delta's public prices (no key, nothing is traded), and keeps only the totals of each month so memory stays small. Prices are always downloaded for the whole 23 hours before each expiry and saved in this browser, so you can test other hours later (change the hours and press Start again) without downloading again. Uses the settings of the Inverted Batman card (lots, minimum profit, equidistant). Results are scaled to $5,000 of margin per trade so months and the lab are comparable. 2 years of 1-minute prices is a long download; keep this tab open, press Stop to pause, and start again from the next month.</p>
   <div class="row" style="margin:8px 0">
     <label>First month<input id="msfrom" type="month"></label>
     <label>Last month<input id="msto" type="month"></label>
-    <label>Entry, hours before expiry<input id="mshr" type="number" min="1" max="23" step="1" value="12"></label>
+    <label>Entry hours before expiry (one or several, e.g. 10,12,14)<input id="mshr" type="text" value="10,12,14"></label>
     <label>Loss cap at expiry (% of margin, 0 = no wings)<input id="mscap" type="number" min="0" step="5" value="60"></label>
     <label>Wing plan<select id="msplan"><option value="1">Batman-like</option><option value="0">Keep lots</option><option value="2">Max profit</option></select></label>
     <button id="msgo" type="button">Start monthly study</button>
@@ -3292,7 +3292,7 @@ $("dbgo").onclick = async () => {
       if (rows.length) exps.push({D, tx, code: ddmmyy(D * 1000), rows, settle: byT.get(tx - 300).close});
     }
     if (!exps.length){ prog.className = "note l"; prog.textContent = "No completed expiries with BTC data for those times."; return; }
-    const results = []; let done = 0, maxHr = Math.max(0, ...slots.filter(x => /^H\d+$/.test(x)).map(x => Number(x.slice(1))));
+    const results = []; let done = 0, maxHr = Math.max(window.msOver ? window.msOver.fetchHr || 0 : 0, ...slots.filter(x => /^H\d+$/.test(x)).map(x => Number(x.slice(1))));
     if (maxHr * 3600 > 1900 * rs - 3600){ prog.className = "note l"; prog.textContent = `Entries ${maxHr} h before expiry need 5-minute or 15-minute prices (1-minute only reaches about 31 hours back). Pick a coarser price resolution and run again.`; return; }
     for (const E of exps){
       done++; prog.textContent = `Expiry ${E.code} (${done}/${exps.length}): loading option prices… (${dbCache.hits} from this browser, ${dbCache.cloud} from cloud, ${dbCache.miss} downloaded from Delta)`;
@@ -4131,15 +4131,17 @@ $("hbtc").onclick = async () => {
 $("hstop").onclick = () => { hStop = true; $("hmsg").textContent += " Stopping…"; };
 
 // ---------- Monthly study ----------
-let msStop = false; const msRows = [];
+let msStop = false; const msRows = {};
+const msSum = rows => { const tt = rows.reduce((t, r) => t + r.tot, 0), nd = rows.reduce((t, r) => t + r.n, 0), nw = rows.reduce((t, r) => t + r.win, 0); let mult = 1, peak = 1, dd = 0; rows.forEach(r => r.daily.forEach(v => { mult *= 1 + v / 5000; peak = Math.max(peak, mult); dd = Math.max(dd, 1 - mult / peak); }));
+  return {tt, nd, nw, wo: rows.length ? Math.max(...rows.map(r => r.wo)) : 0, wd: rows.length ? Math.min(...rows.map(r => r.wd)) : 0, mult, dd}; };
 function msRender(){
-  const o = $("msout"); if (!msRows.length){ o.innerHTML = ""; return; }
-  const tt = msRows.reduce((t, r) => t + r.tot, 0), nd = msRows.reduce((t, r) => t + r.n, 0), nw = msRows.reduce((t, r) => t + r.win, 0), wo = Math.max(...msRows.map(r => r.wo)), wd = Math.min(...msRows.map(r => r.wd));
-  let mult = 1, peak = 1, dd = 0; msRows.forEach(r => r.daily.forEach(v => { mult *= 1 + v / 5000; peak = Math.max(peak, mult); dd = Math.max(dd, 1 - mult / peak); }));
-  o.innerHTML = `<div class="kpi" style="margin:6px 0"><div>Months<b>${msRows.length}</b></div><div>Days traded<b>${nd}</b></div><div>Total (per $5,000)<b class="${sg(tt)}">${usdB(tt)}</b></div><div>Average per traded day<b>${usdB(nd ? tt / nd : 0)} (${f(nd ? tt / nd / 50 : 0, 2)}%)</b></div><div>Win rate<b>${f(nd ? nw / nd * 100 : 0, 0)}%</b></div><div>Worst open loss<b class="${wo > 60 ? "l" : ""}">${f(wo, 0)}%</b></div><div>Worst day<b class="l">${usdB(wd)}</b></div><div>Compounded<b>×${f(mult, 2)}</b> <span class="note">max drawdown ${f(dd * 100, 0)}%</span></div></div>` +
-    `<div class="wrap"><table><thead><tr><th style="text-align:left">Month</th><th>Days traded</th><th>Total P&amp;L</th><th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th></tr></thead><tbody>` +
-    msRows.map(r => `<tr><td style="text-align:left"><b>${r.m}</b></td><td>${r.n}/${r.all}</td><td class="${sg(r.tot)}"><b>${usdB(r.tot)}</b></td><td>${r.n ? usdB(r.tot / r.n) : "–"}</td><td>${r.n ? f(r.win / r.n * 100, 0) + "%" : "–"}</td><td class="${r.wo > 60 ? "l" : ""}">${r.n ? f(r.wo, 0) + "%" : "–"}</td><td class="l">${r.n ? usdB(r.wd) : "–"}</td></tr>`).join("") + `</tbody></table></div>` +
-    `<p class="note">Worst open loss = lowest mark-to-market during any trade, as % of $5,000 margin. "Compounded" reinvests each day's result in the next day's size in date order; real fills at larger size will be worse. Realistic results are likely about half of these.</p>`;
+  const o = $("msout"), hs = Object.keys(msRows).map(Number).sort((a, b) => a - b); if (!hs.length){ o.innerHTML = ""; return; }
+  let h = `<div class="wrap"><table><thead><tr><th style="text-align:left">Entry (h before expiry)</th><th>Days traded</th><th>Total (per $5,000)</th><th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th><th>Compounded</th><th>Max drawdown</th></tr></thead><tbody>` +
+    hs.map(hr => { const S = msSum(msRows[hr]); return `<tr><td style="text-align:left"><b>${hr} h</b></td><td>${S.nd}</td><td class="${sg(S.tt)}"><b>${usdB(S.tt)}</b></td><td>${usdB(S.nd ? S.tt / S.nd : 0)} (${f(S.nd ? S.tt / S.nd / 50 : 0, 2)}%)</td><td>${f(S.nd ? S.nw / S.nd * 100 : 0, 0)}%</td><td class="${S.wo > 60 ? "l" : ""}">${f(S.wo, 0)}%</td><td class="l">${usdB(S.wd)}</td><td>×${f(S.mult, 2)}</td><td>${f(S.dd * 100, 0)}%</td></tr>`; }).join("") + `</tbody></table></div>`;
+  hs.forEach(hr => { const rows = msRows[hr];
+    h += `<p style="margin:12px 0 4px"><b>Entry ${hr} h before expiry, month by month</b></p><div class="wrap"><table><thead><tr><th style="text-align:left">Month</th><th>Days traded</th><th>Total P&amp;L</th><th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th></tr></thead><tbody>` +
+      rows.map(r => `<tr><td style="text-align:left"><b>${r.m}</b></td><td>${r.n}/${r.all}</td><td class="${sg(r.tot)}"><b>${usdB(r.tot)}</b></td><td>${r.n ? usdB(r.tot / r.n) : "–"}</td><td>${r.n ? f(r.win / r.n * 100, 0) + "%" : "–"}</td><td class="${r.wo > 60 ? "l" : ""}">${r.n ? f(r.wo, 0) + "%" : "–"}</td><td class="l">${r.n ? usdB(r.wd) : "–"}</td></tr>`).join("") + `</tbody></table></div>`; });
+  o.innerHTML = h + `<p class="note">Results are per $5,000 of margin. Worst open loss = lowest mark-to-market during any trade, as % of margin. "Compounded" reinvests each day's result in the next day's size in date order; real fills at larger size will be worse, and realistic results are likely about half of these.</p>`;
 }
 $("msstop").onclick = () => { msStop = true; $("msmsg").textContent += " Stopping…"; };
 $("msgo").onclick = async () => {
@@ -4148,22 +4150,23 @@ $("msgo").onclick = async () => {
   const par = v => { const m = /^(\d{4})-(\d{2})$/.exec(v || ""); return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null; };
   let a = par($("msfrom").value), b = par($("msto").value); if (b === null) b = ymNow; if (a === null) a = b - 23; if (b > ymNow) b = ymNow;
   if (a > b || b - a > 36){ msg.className = "note l"; msg.textContent = "Choose a first month before the last month (at most 37 months)."; return; }
-  const hr = Math.min(23, Math.max(1, Number($("mshr").value) || 12)), cap = Math.max(0, Number($("mscap").value) || 0), plan = Number($("msplan").value) || 0;
-  msStop = false; msRows.length = 0; $("msgo").disabled = true; $("msstop").disabled = false; msg.className = "note";
+  const hrs = [...new Set(String($("mshr").value).split(/[,\s]+/).map(Number).filter(x => x >= 1 && x <= 23))].sort((x, y) => x - y); if (!hrs.length){ msg.className = "note l"; msg.textContent = "Enter entry hours between 1 and 23, for example 10,12,14."; return; }
+  const cap = Math.max(0, Number($("mscap").value) || 0), plan = Number($("msplan").value) || 0;
+  msStop = false; Object.keys(msRows).forEach(k => delete msRows[k]); hrs.forEach(x => msRows[x] = []); $("msgo").disabled = true; $("msstop").disabled = false; msg.className = "note";
   const sf = $("dbfrom").value, st = $("dbto").value, sx = $("dbres").value; const svOut = $("dbout");
   try {
     for (let m = a; m <= b && !msStop; m++){
       const y = Math.floor(m / 12), mo = m % 12, d0 = new Date(Date.UTC(y, mo, 1)), d1 = new Date(Date.UTC(y, mo + 1, 0)), lab = `${y}-${String(mo + 1).padStart(2, "0")}`;
       msg.textContent = `Month ${lab} (${m - a + 1}/${b - a + 1}): downloading and testing…`;
       $("dbfrom").value = d0.toISOString().slice(0, 10); $("dbto").value = d1.toISOString().slice(0, 10); $("dbres").value = "1m";
-      window.msOver = {hours: [hr], cap, plan}; window.dbLast = null;
+      window.msOver = {hours: hrs, cap, plan, fetchHr: 23}; window.dbLast = null;
       await $("dbgo").onclick();
-      const R = window.dbLast || [], ok = R.filter(r => !r.none && r.margin > 0), k = r => 5000 / r.margin, fin = ok.map(r => r.fin * k(r));
-      const bad = R.filter(r => r.none && r.failN).length;
-      msRows.push({m: lab + (bad ? ` (${bad} failed)` : ""), all: R.length, n: ok.length, tot: fin.reduce((t, v) => t + v, 0), win: fin.filter(v => v > 0).length, wo: ok.length ? Math.max(...ok.map(r => Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) / r.margin * 100))) : 0, wd: fin.length ? Math.min(...fin) : 0, daily: fin});
+      const R0 = window.dbLast || [], bad = R0.filter(r => r.none && r.failN).length / hrs.length;
+      hrs.forEach(hr => { const R = R0.filter(r => r.sl === "H" + hr), ok = R.filter(r => !r.none && r.margin > 0), k = r => 5000 / r.margin, fin = ok.map(r => r.fin * k(r));
+        msRows[hr].push({m: lab + (bad ? ` (${Math.round(bad)} failed)` : ""), all: R.length, n: ok.length, tot: fin.reduce((t, v) => t + v, 0), win: fin.filter(v => v > 0).length, wo: ok.length ? Math.max(...ok.map(r => Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) / r.margin * 100))) : 0, wd: fin.length ? Math.min(...fin) : 0, daily: fin}); });
       window.dbLast = null; svOut.innerHTML = ""; msRender();
     }
-    msg.textContent = msStop ? "Stopped. Start again from the next month to continue." : `Done: ${msRows.length} months.`;
+    msg.textContent = msStop ? "Stopped. Start again from the next month to continue." : `Done: ${b - a + 1} months.`;
   } catch (e){ msg.className = "note l"; msg.textContent = "Failed: " + e.message; }
   window.msOver = null; $("dbfrom").value = sf; $("dbto").value = st; $("dbres").value = sx; $("msgo").disabled = false; $("msstop").disabled = true;
 };
