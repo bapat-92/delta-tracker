@@ -4189,10 +4189,10 @@ function msLedgerRows(hr, key){
   (msDays[hr] || []).slice().sort((a, b) => a.day < b.day ? -1 : 1).forEach(d => {
     const x = d.fm + (key === "c" ? d.fl : 0), w = d.wm + (key === "c" ? d.wl : 0), sc = eq * fz / cap, pnl = sc * x, low = eq - sc * w, end = eq + pnl, pk0 = pk; pk = Math.max(pk, end);
     const fmt = t => t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "", hm = t => t ? new Date(t * 1000).toISOString().slice(11, 16) + " UTC" : "";
-    const mainTxt = d.ml ? d.ml.map(l => `${l.side < 0 ? "Sell" : "Buy"} ${l.c ? "C" : "P"}-${l.K} ×${Math.round(l.n * d.mk * sc)} @${f(l.e, 0)}`).join("; ") : "", mainCr = d.ml ? d.ml.reduce((a, l) => a - l.side * l.e * l.n * 0.001, 0) * d.mk * sc : 0;
+    const mainTxt = d.ml ? d.ml.map(l => `${l.side < 0 ? "Sell" : "Buy"} ${l.c ? "C" : "P"}-${l.K} ×${Math.round(l.n * d.mk * sc)} @${f(l.e, 0)}`).join("; ") : "", mainCr = d.ml ? d.ml.reduce((a, l) => a - l.side * l.e * l.n * 0.001, 0) * d.mk * sc : null;
     const layTxt = key === "c" && d.ll ? d.ll.map(q => `${hm(q.t)} BTC ${f(q.sp, 0)}: Sell ${q.isC ? "C" : "P"}-${q.Ks} @${f(q.eS, 0)} / Buy ${q.isC ? "C" : "P"}-${q.Kl} @${f(q.eL, 0)} ×${Math.round(q.n * sc)}`).join(" | ") : "";
-    const layCr = key === "c" && d.ll ? d.ll.reduce((a, q) => a + q.cr * q.n * 0.001, 0) * sc : 0;
-    out.push({entry: d.mt ? fmt(d.mt) : "", entrySpot: d.msp, mainTxt, mainCr, layTxt, layCr, why: d.tr ? "" : d.why, settle: d.settle, mainLowT: fmt(d.mwT), mainLowS: d.mwS, mainLowUsd: d.tr ? -sc * d.wm : 0, layLowT: key === "c" ? fmt(d.lwT) : "", layLowS: key === "c" ? d.lwS : null, layLowUsd: key === "c" && d.ll ? -sc * d.wl : 0, day: d.day, trade: (d.tr ? hr + " h" : "no main trade") + (key === "c" && d.nl ? ` + ${d.nl} layer${d.nl > 1 ? "s" : ""}` : ""), size: sc, pnl, start: eq, low, end, peak: pk, ddD: pk - end, ddP: (pk - end) / pk * 100, lowDdP: (pk0 - low) / pk0 * 100});
+    const layCr = key === "c" && d.ll ? d.ll.reduce((a, q) => a + q.cr * q.n * 0.001, 0) * sc : null;
+    out.push({entry: d.mt ? fmt(d.mt) : "", entrySpot: d.msp, mainTxt, mainCr, layTxt, layCr, why: d.tr ? "" : d.why, settle: d.settle, mainLowT: fmt(d.mwT), mainLowS: d.mwS, mainLowUsd: d.tr ? -sc * d.wm : null, layLowT: key === "c" ? fmt(d.lwT) : "", layLowS: key === "c" ? d.lwS : null, layLowUsd: key === "c" && d.ll ? -sc * d.wl : null, day: d.day, trade: (d.tr ? hr + " h" : "no main trade") + (key === "c" && d.nl ? ` + ${d.nl} layer${d.nl > 1 ? "s" : ""}` : ""), size: sc, pnl, start: eq, low, end, peak: pk, ddD: pk - end, ddP: (pk - end) / pk * 100, lowDdP: (pk0 - low) / pk0 * 100});
     eq = end;
   });
   return out;
@@ -4258,7 +4258,7 @@ $("msgo").onclick = async () => {
         const R = R0.filter(r => r.sl === "H" + hr), fm = [], wm = [], fl = [], wl = [], fc = [], wc = [];
         R.forEach(r => {
           const okm = !r.none && r.margin > 0, k = okm ? 5000 / r.margin : 0, fMain = okm ? r.fin * k : 0, wMain = okm ? Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) * k) : 0, L = r.lay && r.lay.n > 0 ? r.lay : null;
-          if (okm || (r.lay && r.lay.n > 0)) msDays[hr].push({day: r.day, fm: fMain, fl: r.lay && r.lay.n > 0 ? r.lay.fin : 0, wm: wMain, wl: r.lay && r.lay.n > 0 ? Math.max(0, -r.lay.worst) : 0, nl: r.lay && r.lay.n > 0 ? r.lay.n : 0, tr: okm, why: r.why || "", mt: okm ? r.t0 : null, msp: okm ? r.spot : null, mk: k, ml: okm ? r.legs : null, mwT: okm ? r.minT : null, mwS: okm ? r.minSpot : null, settle: r.settle, ll: r.lay && r.lay.n > 0 ? r.lay.list : null, lwT: r.lay && r.lay.n > 0 ? r.lay.wT : null, lwS: r.lay && r.lay.n > 0 ? r.lay.wSp : null});
+          if (okm || (r.lay && r.lay.n > 0)) msDays[hr].push({day: r.day, fm: fMain, fl: r.lay && r.lay.n > 0 ? r.lay.fin : 0, wm: wMain, wl: r.lay && r.lay.n > 0 ? Math.max(0, -r.lay.worst) : 0, nl: r.lay && r.lay.n > 0 ? r.lay.n : 0, tr: okm, why: r.why || "", mt: r.t0, msp: r.spot, mk: k, ml: okm ? r.legs : null, mwT: okm ? r.minT : null, mwS: okm ? r.minSpot : null, settle: r.settle, ll: r.lay && r.lay.n > 0 ? r.lay.list : null, lwT: r.lay && r.lay.n > 0 ? r.lay.wT : null, lwS: r.lay && r.lay.n > 0 ? r.lay.wSp : null});
           if (okm){ fm.push(fMain); wm.push(wMain / 50); }
           if (L){ fl.push(L.fin); wl.push(Math.max(0, -L.worst) / capL * 100); }
           if (okm || L){ fc.push(fMain + (L ? L.fin : 0)); wc.push((wMain + (L ? Math.max(0, -L.worst) : 0)) / window.msCapC * 100); }
