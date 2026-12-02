@@ -483,13 +483,24 @@ html.exp #expBanner{display:block}
 </div>
 <div class="card" id="msCard">
   <b>Monthly study: download and test month by month</b>
-  <p class="note" style="margin:4px 0 8px">Runs the backtest below one calendar month at a time, in series, using Delta's public prices (no key, nothing is traded), and keeps only the totals of each month so memory stays small. Prices are always downloaded for the whole 23 hours before each expiry and saved in this browser, so you can test other hours later (change the hours and press Start again) without downloading again. Uses the settings of the Inverted Batman card (lots, minimum profit, equidistant). Results are scaled to $5,000 of margin per trade so months and the lab are comparable. 2 years of 1-minute prices is a long download; keep this tab open, press Stop to pause, and start again from the next month.</p>
+  <p class="note" style="margin:4px 0 8px">Runs the backtest below one calendar month at a time, in series, using Delta's public prices (no key, nothing is traded), and keeps only the totals of each month so memory stays small. Prices are always downloaded for the whole 23 hours before each expiry and saved in this browser, so you can test other hours later (change the hours and press Start again) without downloading again. Layers: every 15 minutes, a fall of the trigger size sells a put spread below the price and a rise sells a call spread above it, each risking the chosen share of the layer capital, until the total limit is reached. They are independent of the entry hour. Uses the settings of the Inverted Batman card (lots, minimum profit, equidistant). Results are scaled to $5,000 of margin per trade so months and the lab are comparable. 2 years of 1-minute prices is a long download; keep this tab open, press Stop to pause, and start again from the next month.</p>
   <div class="row" style="margin:8px 0">
     <label>First month<input id="msfrom" type="month"></label>
     <label>Last month<input id="msto" type="month"></label>
-    <label>Entry hours before expiry (one or several, e.g. 10,12,14)<input id="mshr" type="text" value="10,12,14"></label>
-    <label>Loss cap at expiry (% of margin, 0 = no wings)<input id="mscap" type="number" min="0" step="5" value="60"></label>
+    <label>Entry hours before expiry (one or several, e.g. 10,12,14)<input id="mshr" type="text" value="12,14"></label>
+    <label>Minimum profit % of margin (used here instead of the card)<input id="msminp" type="number" step="0.5" value="1"></label>
+    <label>Loss cap at expiry (% of margin, 0 = no wings)<input id="mscap" type="number" min="0" step="5" value="30"></label>
     <label>Wing plan<select id="msplan"><option value="1">Batman-like</option><option value="0">Keep lots</option><option value="2">Max profit</option></select></label>
+    <label>Layers ("premium eater")<select id="mslay"><option value="1">On</option><option value="0">Off</option></select></label>
+    <label>Layer trigger: BTC move in 15 min (%)<input id="msthr" type="number" min="0.1" step="0.1" value="0.5"></label>
+    <label>Layer distance from price (%)<input id="msoff" type="number" min="0.5" step="0.5" value="1.5"></label>
+    <label>Layer width (%)<input id="mswid" type="number" min="0.5" step="0.5" value="3"></label>
+    <label>Risk per layer (% of capital)<input id="msrisk" type="number" min="1" step="1" value="5"></label>
+    <label>All layers together (% of capital)<input id="mstot" type="number" min="1" step="1" value="23"></label>
+    <label>Capital for the layers ($)<input id="mscapl" type="number" min="500" step="500" value="6500"></label>
+    <label>Layers from (h before expiry)<input id="mslh1" type="number" min="2" max="23" value="23"></label>
+    <label>Layers until (h before expiry)<input id="mslh2" type="number" min="1" max="22" value="8"></label>
+    <label>Minutes between layers on the same side<input id="mscool" type="number" min="0" step="15" value="30"></label>
     <button id="msgo" type="button">Start monthly study</button>
     <button id="msstop" type="button" disabled>Stop after this month</button>
   </div>
@@ -3270,7 +3281,7 @@ $("dbgo").onclick = async () => {
     const days = ranged ? Math.round((t0d - fromD) / 86400) : Math.min(45, Math.max(3, Number($("dbdays").value) || 30)), spr = Math.max(0, Number($("dbspr").value) || 0) / 100;
     const resName = $("dbres").value, rs = {"1m": 60, "5m": 300, "15m": 900}[resName] || 900, lv0 = 10, lv1 = 20, lv2 = 30, slv = [];
     const lot = Number($("lot").value) || 0, lev = Number($("lev").value) || 1, step = Number($("bstep").value) || 200, expSec = hmSec($("bexp").value);
-    const minPct = isNaN(Number($("ipct").value)) ? 2 : Number($("ipct").value);
+    const minPct = window.msOver && window.msOver.minPct !== undefined ? window.msOver.minPct : isNaN(Number($("ipct").value)) ? 2 : Number($("ipct").value);
     if (!lot || expSec === null){ prog.className = "note l"; prog.textContent = "Check the BTC-per-lot box and the expiry time (HH:MM UTC)."; return; }
     let sold = Number($("isold").value) || 0, bought = Number($("ibought").value) || 0;
     const funds = batFunds();
@@ -3296,7 +3307,8 @@ $("dbgo").onclick = async () => {
     if (maxHr * 3600 > 1900 * rs - 3600){ prog.className = "note l"; prog.textContent = `Entries ${maxHr} h before expiry need 5-minute or 15-minute prices (1-minute only reaches about 31 hours back). Pick a coarser price resolution and run again.`; return; }
     for (const E of exps){
       done++; prog.textContent = `Expiry ${E.code} (${done}/${exps.length}): loading option prices… (${dbCache.hits} from this browser, ${dbCache.cloud} from cloud, ${dbCache.miss} downloaded from Delta)`;
-      const sp = E.rows.map(r => r.spot), loK = Math.floor(Math.min(...sp) * 0.9 / step) * step, hiK = Math.ceil(Math.max(...sp) * 1.1 / step) * step, tmin = Math.min(...E.rows.map(r => r.t0));
+      const sp = E.rows.map(r => r.spot); if (window.msOver && window.msOver.lay){ for (let q = E.tx - window.msOver.lay.h1 * 3600; q <= E.tx - window.msOver.lay.h2 * 3600; q += 900){ const b = byT.get(Math.floor(q / 300) * 300); if (b) sp.push(b.open); } }
+      const loK = Math.floor(Math.min(...sp) * 0.9 / step) * step, hiK = Math.ceil(Math.max(...sp) * 1.1 / step) * step, tmin = Math.min(...E.rows.map(r => r.t0));
       const syms = []; for (let K = loK; K <= hiK; K += step){ syms.push({K, c: true, sym: `C-BTC-${K}-${E.code}`}); syms.push({K, c: false, sym: `P-BTC-${K}-${E.code}`}); }
       dbCache.fail = 0; const ser = new Map(), cacheable = E.tx + rs < now - 3600, wa = Math.max(Math.min(E.D - 43200, E.tx - (maxHr + 1) * 3600), E.tx - 1900 * rs), wb = E.tx + rs, fresh = {};
       let cloud = null;
@@ -3307,11 +3319,12 @@ $("dbgo").onclick = async () => {
       await runPool(syms, 3, async x => { ser.set(x.sym, await candles15(base, x.sym, wa, wb, cacheable, cloud, fresh, resName)); });
       if (cacheable && pw && Object.keys(fresh).length){ try { await cloudCandles("PUT", E.code, Object.assign({}, cloud || {}, fresh)); dbCache.up++; } catch (e) { dbCache.err = e.message; } }
       const failN = dbCache.fail;
+      E.lay = window.msOver && window.msOver.lay ? msLayerDay(E, ser, byT, rs, spr, lot, step, window.msOver.lay) : null;
       E.rows.forEach(r => {
         const mk = (isCall, K, t, o) => dbMark(ser.get(`${isCall ? "C" : "P"}-BTC-${K}-${E.code}`), t, o, rs);
         const calls = [], puts = [];
         syms.forEach(x => { const m = mk(x.c, x.K, r.t0, true); if (!(m > 0)) return; const o = {strike: x.K, bid: m * (1 - spr), ask: m * (1 + spr), mark: m, delta: null, spot: r.spot, symbol: x.sym}; (x.c ? calls : puts).push(o); });
-        const row = {day: new Date(E.D * 1000).toISOString().slice(0, 10), sl: r.sl, t0: r.t0, spot: r.spot, settle: E.settle, n: calls.length + puts.length, failN, total: syms.length};
+        const row = {lay: E.lay, day: new Date(E.D * 1000).toISOString().slice(0, 10), sl: r.sl, t0: r.t0, spot: r.spot, settle: E.settle, n: calls.length + puts.length, failN, total: syms.length};
         const best = calls.length > 2 && puts.length > 2 ? batmanSearch({calls, puts}, r.spot, {sold, bought, lot, lev, minPct, balanced: $("ibal").checked, equi: $("ieq").checked ? {tol: step} : undefined})[0] : null;
         if (!best){ row.none = true; results.push(row); return; }
         let L = [{c: true, K: best.callShort.strike, side: -1, n: sold, e: best.callShort.bid}, {c: true, K: best.callLong.strike, side: 1, n: bought, e: best.callLong.ask},
@@ -4131,17 +4144,52 @@ $("hbtc").onclick = async () => {
 $("hstop").onclick = () => { hStop = true; $("hmsg").textContent += " Stopping…"; };
 
 // ---------- Monthly study ----------
+
+// ---------- Layers ("premium eater") for one expiry ----------
+function msLayerDay(E, ser, byT, rs, spr, lot, step, c){
+  const mk = (isC, K, t, o) => { const a = ser.get(`${isC ? "C" : "P"}-BTC-${K}-${E.code}`); return a ? dbMark(a, t, o, rs) : null; };
+  const close = t => { const b = byT.get(Math.floor(t / 300) * 300 - 300); return b ? b.close : null; };
+  const layers = [], last = {P: -1e12, C: -1e12}; let risk = 0;
+  const t0 = E.tx - c.h1 * 3600, t1 = E.tx - c.h2 * 3600;
+  for (let t = Math.ceil(t0 / 300) * 300; t <= t1; t += 900){
+    const now = close(t), prev = close(t - 900); if (now === null || prev === null) continue;
+    const m = (now / prev - 1) * 100, sd = m <= -c.thr ? "P" : m >= c.thr ? "C" : null; if (!sd) continue;
+    if (t - last[sd] < c.cool * 60 || risk + c.risk > c.tot + 1e-9) continue;
+    const isC = sd === "C", sp = byT.get(t) ? byT.get(t).open : now;
+    const Ks = isC ? Math.ceil(sp * (1 + c.off / 100) / step) * step : Math.floor(sp * (1 - c.off / 100) / step) * step;
+    const Kl = isC ? Math.ceil((Ks + sp * c.wid / 100) / step) * step : Math.floor((Ks - sp * c.wid / 100) / step) * step;
+    const ms = mk(isC, Ks, t, true), ml = mk(isC, Kl, t, true); if (!(ms > 0) || !(ml > 0)) continue;
+    const eS = ms * (1 - spr), eL = ml * (1 + spr), cr = eS - eL, w = Math.abs(Kl - Ks); if (!(cr > 0) || w <= cr) continue;
+    const n = Math.floor(c.risk / 100 * c.cap / ((w - cr) * lot)); if (n < 1) continue;
+    layers.push({t, isC, legs: [{c: isC, K: Ks, side: -1, n, e: eS}, {c: isC, K: Kl, side: 1, n, e: eL}], fee: feeOpt(n, eS, sp, lot) + feeOpt(n, eL, sp, lot)});
+    risk += c.risk; last[sd] = t;
+  }
+  if (!layers.length) return {n: 0, fin: 0, worst: 0, risk: 0};
+  const fees = layers.reduce((a, l) => a + l.fee, 0); let worst = 0;
+  for (let t = layers[0].t + rs; t < E.tx; t += rs){
+    let v = 0, bad = false;
+    for (const L of layers){ if (L.t >= t) continue; v -= L.fee; for (const g of L.legs){ const m = mk(g.c, g.K, t, false); if (m === null){ bad = true; break; } v += g.side * (m - g.e) * g.n * lot; } if (bad) break; }
+    if (!bad && v < worst) worst = v;
+  }
+  let fin = -fees;
+  layers.forEach(L => L.legs.forEach(g => { const iv = g.c ? Math.max(E.settle - g.K, 0) : Math.max(g.K - E.settle, 0); fin += g.side * (iv - g.e) * g.n * lot; if (iv > 0) fin -= settleFee(g.n * lot, iv, E.settle); }));
+  return {n: layers.length, fin, worst: Math.min(worst, fin), risk};
+}
 let msStop = false; const msRows = {};
-const msSum = rows => { const tt = rows.reduce((t, r) => t + r.tot, 0), nd = rows.reduce((t, r) => t + r.n, 0), nw = rows.reduce((t, r) => t + r.win, 0); let mult = 1, peak = 1, dd = 0; rows.forEach(r => r.daily.forEach(v => { mult *= 1 + v / 5000; peak = Math.max(peak, mult); dd = Math.max(dd, 1 - mult / peak); }));
-  return {tt, nd, nw, wo: rows.length ? Math.max(...rows.map(r => r.wo)) : 0, wd: rows.length ? Math.min(...rows.map(r => r.wd)) : 0, mult, dd}; };
+const msComp = (v, cap) => { let m = 1, pk = 1, dd = 0; v.forEach(x => { m *= 1 + x / cap; pk = Math.max(pk, m); dd = Math.max(dd, 1 - m / pk); }); return {mult: m, dd}; };
+const msSum = (rows, key, cap) => { const tt = rows.reduce((t, r) => t + r[key].tot, 0), nd = rows.reduce((t, r) => t + r[key].n, 0), nw = rows.reduce((t, r) => t + r[key].win, 0), daily = [].concat(...rows.map(r => r[key].daily)), cp = msComp(daily, cap);
+  return {tt, nd, nw, wo: rows.length ? Math.max(...rows.map(r => r[key].wo)) : 0, wd: rows.length ? Math.min(...rows.map(r => r[key].wd)) : 0, mult: cp.mult, dd: cp.dd, cap}; };
 function msRender(){
   const o = $("msout"), hs = Object.keys(msRows).map(Number).sort((a, b) => a - b); if (!hs.length){ o.innerHTML = ""; return; }
-  let h = `<div class="wrap"><table><thead><tr><th style="text-align:left">Entry (h before expiry)</th><th>Days traded</th><th>Total (per $5,000)</th><th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th><th>Compounded</th><th>Max drawdown</th></tr></thead><tbody>` +
-    hs.map(hr => { const S = msSum(msRows[hr]); return `<tr><td style="text-align:left"><b>${hr} h</b></td><td>${S.nd}</td><td class="${sg(S.tt)}"><b>${usdB(S.tt)}</b></td><td>${usdB(S.nd ? S.tt / S.nd : 0)} (${f(S.nd ? S.tt / S.nd / 50 : 0, 2)}%)</td><td>${f(S.nd ? S.nw / S.nd * 100 : 0, 0)}%</td><td class="${S.wo > 60 ? "l" : ""}">${f(S.wo, 0)}%</td><td class="l">${usdB(S.wd)}</td><td>×${f(S.mult, 2)}</td><td>${f(S.dd * 100, 0)}%</td></tr>`; }).join("") + `</tbody></table></div>`;
+  const lay = window.msLayOn, keys = [["m", "", 5000]].concat(lay ? [["c", " + layers", window.msCapC]] : []);
+  const row = (name, S) => `<tr><td style="text-align:left"><b>${name}</b></td><td>${S.nd}</td><td class="${sg(S.tt)}"><b>${usdB(S.tt)}</b></td><td>${usdB(S.nd ? S.tt / S.nd : 0)} (${f(S.nd ? S.tt / S.nd / S.cap * 100 : 0, 2)}%)</td><td>${f(S.nd ? S.nw / S.nd * 100 : 0, 0)}%</td><td class="${S.wo > 60 ? "l" : ""}">${f(S.wo, 0)}%</td><td class="l">${usdB(S.wd)}</td><td>×${f(S.mult, 2)} → ${usdB(S.cap * S.mult)}</td><td>${f(S.dd * 100, 0)}%</td></tr>`;
+  let h = `<div class="wrap"><table><thead><tr><th style="text-align:left">Entry (h before expiry)</th><th>Days traded</th><th>Total</th><th>Average per day (% of capital)</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th><th>Compounded daily (start capital → end)</th><th>Max drawdown</th></tr></thead><tbody>` +
+    hs.map(hr => keys.map(([k, nm]) => row(hr + " h" + nm, msSum(msRows[hr], k, k === "c" ? window.msCapC : 5000))).join("")).join("") +
+    (lay ? row("Layers alone", msSum(msRows[hs[0]], "l", window.msCapL)) : "") + `</tbody></table></div>`;
   hs.forEach(hr => { const rows = msRows[hr];
-    h += `<p style="margin:12px 0 4px"><b>Entry ${hr} h before expiry, month by month</b></p><div class="wrap"><table><thead><tr><th style="text-align:left">Month</th><th>Days traded</th><th>Total P&amp;L</th><th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th></tr></thead><tbody>` +
-      rows.map(r => `<tr><td style="text-align:left"><b>${r.m}</b></td><td>${r.n}/${r.all}</td><td class="${sg(r.tot)}"><b>${usdB(r.tot)}</b></td><td>${r.n ? usdB(r.tot / r.n) : "–"}</td><td>${r.n ? f(r.win / r.n * 100, 0) + "%" : "–"}</td><td class="${r.wo > 60 ? "l" : ""}">${r.n ? f(r.wo, 0) + "%" : "–"}</td><td class="l">${r.n ? usdB(r.wd) : "–"}</td></tr>`).join("") + `</tbody></table></div>`; });
-  o.innerHTML = h + `<p class="note">Results are per $5,000 of margin. Worst open loss = lowest mark-to-market during any trade, as % of margin. "Compounded" reinvests each day's result in the next day's size in date order; real fills at larger size will be worse, and realistic results are likely about half of these.</p>`;
+    h += `<p style="margin:12px 0 4px"><b>Entry ${hr} h before expiry, month by month</b></p><div class="wrap"><table><thead><tr><th style="text-align:left">Month</th><th>Days traded</th><th>${lay ? "Main trade" : "Total P&amp;L"}</th>${lay ? "<th>Layers</th><th>Combined</th>" : ""}<th>Average per day</th><th>Win rate</th><th>Worst open loss</th><th>Worst day</th></tr></thead><tbody>` +
+      rows.map(r => { const q = lay ? r.c : r.m; return `<tr><td style="text-align:left"><b>${r.mo}</b></td><td>${q.n}/${r.all}</td><td class="${sg(r.m.tot)}">${usdB(r.m.tot)}</td>${lay ? `<td class="${sg(r.l.tot)}">${usdB(r.l.tot)}</td><td class="${sg(r.c.tot)}"><b>${usdB(r.c.tot)}</b></td>` : ""}<td>${q.n ? usdB(q.tot / q.n) : "–"}</td><td>${q.n ? f(q.win / q.n * 100, 0) + "%" : "–"}</td><td class="${q.wo > 60 ? "l" : ""}">${q.n ? f(q.wo, 0) + "%" : "–"}</td><td class="l">${q.n ? usdB(q.wd) : "–"}</td></tr>`; }).join("") + `</tbody></table></div>`; });
+  o.innerHTML = h + `<p class="note"><b>${esc(window.msInfo || "")}</b></p><p class="note">Main trade: per $5,000 of margin${lay ? `; layers: dollars at the layer sizes set above; combined is shown against the capital of ${usdB(window.msCapC)} (the $5,000 trade plus the layer limit)` : ""}. Worst open loss = lowest mark-to-market during any trade, as % of capital${lay ? " (for the combined line the two worst points are added, so it is an upper bound)" : ""}. "Compounded" reinvests each day's result in the next day's size; real fills at larger size will be worse.</p>`;
 }
 $("msstop").onclick = () => { msStop = true; $("msmsg").textContent += " Stopping…"; };
 $("msgo").onclick = async () => {
@@ -4152,18 +4200,33 @@ $("msgo").onclick = async () => {
   if (a > b || b - a > 36){ msg.className = "note l"; msg.textContent = "Choose a first month before the last month (at most 37 months)."; return; }
   const hrs = [...new Set(String($("mshr").value).split(/[,\s]+/).map(Number).filter(x => x >= 1 && x <= 23))].sort((x, y) => x - y); if (!hrs.length){ msg.className = "note l"; msg.textContent = "Enter entry hours between 1 and 23, for example 10,12,14."; return; }
   const cap = Math.max(0, Number($("mscap").value) || 0), plan = Number($("msplan").value) || 0;
+  const num = (id, d) => { const x = Number($(id).value); return x > 0 ? x : d; };
+  const minPct = isNaN(Number($("msminp").value)) ? 1 : Number($("msminp").value), layOn = $("mslay").value === "1", capL = num("mscapl", 6500);
+  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} · minimum profit ${minPct}% of margin · loss cap ${cap ? cap + "%" : "off"} (${["keep lots", "Batman-like", "max profit"][plan]}) · lots from the Inverted Batman card: sold ${$("isold").value || "auto"}, bought ${$("ibought").value || "auto"}${$("iauto").checked ? " (auto-sized from funds)" : ""} · equidistant ${$("ieq").checked ? "on" : "off"} · half-spread ${$("dbspr").value}%${layOn ? ` · layers: ${num("msthr", 0.5)}% move in 15 min, ${num("msoff", 1.5)}% out, ${num("mswid", 3)}% wide, ${num("msrisk", 5)}% risk each, ${num("mstot", 23)}% in total, checked every 15 minutes` : " · layers off"}.`;
+  const lay = layOn ? {thr: num("msthr", 0.5), off: num("msoff", 1.5), wid: num("mswid", 3), risk: num("msrisk", 5), tot: num("mstot", 23), cap: capL, h1: Math.min(23, num("mslh1", 23)), h2: Math.max(1, num("mslh2", 8)), cool: Math.max(0, Number($("mscool").value) || 0)} : null;
+  if (lay && lay.h1 <= lay.h2){ msg.className = "note l"; msg.textContent = "Layers must start earlier (more hours before expiry) than they end."; return; }
+  window.msLayOn = layOn; window.msCapL = capL; window.msCapC = 5000 + Math.round(lay ? lay.tot / 100 * capL : 0);
   msStop = false; Object.keys(msRows).forEach(k => delete msRows[k]); hrs.forEach(x => msRows[x] = []); $("msgo").disabled = true; $("msstop").disabled = false; msg.className = "note";
   const sf = $("dbfrom").value, st = $("dbto").value, sx = $("dbres").value; const svOut = $("dbout");
+  const agg = (arr, wos) => ({n: arr.length, tot: arr.reduce((t, v) => t + v, 0), win: arr.filter(v => v > 0).length, wo: wos.length ? Math.max(0, ...wos) : 0, wd: arr.length ? Math.min(...arr) : 0, daily: arr});
   try {
     for (let m = a; m <= b && !msStop; m++){
       const y = Math.floor(m / 12), mo = m % 12, d0 = new Date(Date.UTC(y, mo, 1)), d1 = new Date(Date.UTC(y, mo + 1, 0)), lab = `${y}-${String(mo + 1).padStart(2, "0")}`;
       msg.textContent = `Month ${lab} (${m - a + 1}/${b - a + 1}): downloading and testing…`;
       $("dbfrom").value = d0.toISOString().slice(0, 10); $("dbto").value = d1.toISOString().slice(0, 10); $("dbres").value = "1m";
-      window.msOver = {hours: hrs, cap, plan, fetchHr: 23}; window.dbLast = null;
+      window.msOver = {hours: hrs, cap, plan, fetchHr: 23, lay, minPct}; window.dbLast = null;
       await $("dbgo").onclick();
       const R0 = window.dbLast || [], bad = R0.filter(r => r.none && r.failN).length / hrs.length;
-      hrs.forEach(hr => { const R = R0.filter(r => r.sl === "H" + hr), ok = R.filter(r => !r.none && r.margin > 0), k = r => 5000 / r.margin, fin = ok.map(r => r.fin * k(r));
-        msRows[hr].push({m: lab + (bad ? ` (${Math.round(bad)} failed)` : ""), all: R.length, n: ok.length, tot: fin.reduce((t, v) => t + v, 0), win: fin.filter(v => v > 0).length, wo: ok.length ? Math.max(...ok.map(r => Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) / r.margin * 100))) : 0, wd: fin.length ? Math.min(...fin) : 0, daily: fin}); });
+      hrs.forEach(hr => {
+        const R = R0.filter(r => r.sl === "H" + hr), fm = [], wm = [], fl = [], wl = [], fc = [], wc = [];
+        R.forEach(r => {
+          const okm = !r.none && r.margin > 0, k = okm ? 5000 / r.margin : 0, fMain = okm ? r.fin * k : 0, wMain = okm ? Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) * k) : 0, L = r.lay && r.lay.n > 0 ? r.lay : null;
+          if (okm){ fm.push(fMain); wm.push(wMain / 50); }
+          if (L){ fl.push(L.fin); wl.push(Math.max(0, -L.worst) / capL * 100); }
+          if (okm || L){ fc.push(fMain + (L ? L.fin : 0)); wc.push((wMain + (L ? Math.max(0, -L.worst) : 0)) / window.msCapC * 100); }
+        });
+        msRows[hr].push({mo: lab + (bad ? ` (${Math.round(bad)} failed)` : ""), all: R.length, m: agg(fm, wm), l: agg(fl, wl), c: agg(fc, wc)});
+      });
       window.dbLast = null; svOut.innerHTML = ""; msRender();
     }
     msg.textContent = msStop ? "Stopped. Start again from the next month to continue." : `Done: ${b - a + 1} months.`;
