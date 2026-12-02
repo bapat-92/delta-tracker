@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batman Executor</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14181f;--mut:#667085;--line:#e1e4ea;--acc:#1f6feb;--gain:#14833b;--loss:#c62828;--warn:#b26a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1319;--card:#171c24;--fg:#e8ecf2;--mut:#8f9aab;--line:#272e3a;--acc:#5b9dff;--gain:#3fb36a;--loss:#ef6b6b;--warn:#e0a040}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:20px;margin:6px 0 2px}h2{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.mut{color:var(--mut);font-size:13px}.g{color:var(--gain)}.l{color:var(--loss)}.w{color:var(--warn)}
+button{font:inherit;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}button.p{background:var(--acc);border-color:var(--acc);color:#fff}button.d{border-color:var(--loss);color:var(--loss)}
+input{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:600;font-size:13px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+pre{margin:0;max-height:260px;overflow:auto;font:12.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+.wrap{overflow-x:auto}
+</style></head><body><main>
+<h1>Batman Executor</h1>
+<div class="mut">Limit orders only. Paper by default. API keys live only as Cloudflare secrets: this page never sees them.</div>
+
+<div class="card" id="login"><div class="row"><input id="pw" type="password" placeholder="Passphrase" autocomplete="current-password"><button class="p" id="go">Open</button><span id="lmsg" class="mut"></span></div></div>
+
+<div id="app" hidden>
+ <div class="card"><div class="row"><span id="modePill" class="pill"></span><span id="autoPill" class="pill"></span><span id="killPill" class="pill" hidden></span><span class="mut" id="now"></span></div>
+  <div class="row" style="margin-top:10px">
+   <button id="bAuto" class="p"></button><button id="bLive"></button><button id="bKill" class="d">Kill switch</button><button id="bResume">Clear kill</button>
+  </div>
+  <div class="mut" style="margin-top:8px" id="rules"></div></div>
+
+ <div class="card"><h2>Today's plan <span class="mut">(from live public prices; nothing is sent)</span></h2>
+  <div class="row"><label class="mut">Paper capital $ <input id="cap" type="number" step="500" style="width:110px"></label><button id="bCap">Set</button><button id="bPlan" class="p">Compute plan</button><button id="bEnter">Enter now…</button></div>
+  <div id="plan" class="wrap" style="margin-top:8px"></div></div>
+
+ <div class="card"><h2>Position today</h2><div id="pos" class="wrap"><span class="mut">No entry yet today.</span></div></div>
+ <div class="card"><h2>Layers today</h2><div id="lay" class="wrap"><span class="mut">None.</span></div></div>
+ <div class="card"><h2>Log</h2><pre id="log"></pre></div>
+ <div class="card"><h2>Previous days</h2><div id="hist" class="wrap"><span class="mut">None yet.</span></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),f0=v=>Math.round(v).toLocaleString("en-US"),usd=v=>(v<0?"-$":"$")+f0(Math.abs(v));
+let PW=""; try{PW=localStorage.getItem("bx_pw")||""}catch(e){}
+async function api(path,body){const r=await fetch("/api"+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+PW,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({}));if(r.status===401)throw new Error("wrong passphrase");if(!r.ok)throw new Error(j.error||("error "+r.status));return j}
+const tbl=(h,rows)=>"<table><thead><tr>"+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+function legsRows(fl){return fl.map(x=>[`${x.side>0?"BUY":"SELL"} ${x.c?"C":"P"}-${x.K}`,f0(x.planned),f0(x.filled),x.planned?Math.round(x.filled/x.planned*100)+"%":""])}
+function show(s){
+ $("login").hidden=true;$("app").hidden=false;
+ $("modePill").textContent=s.live?"LIVE":"PAPER";$("modePill").className="pill "+(s.live?"l":"g");
+ $("autoPill").textContent=s.auto?"auto-entry ARMED":"auto-entry off";$("autoPill").className="pill "+(s.auto?"w":"");
+ $("killPill").hidden=!s.killed;$("killPill").textContent="KILLED";$("killPill").className="pill l";
+ $("now").textContent="server time "+s.now.slice(0,19).replace("T"," ")+" UTC";
+ $("bAuto").textContent=s.auto?"Disarm auto-entry":"Arm auto-entry ("+(s.mode==="live"?"live":"paper")+")";
+ $("bLive").textContent=s.mode==="live"?"Back to paper":"Switch to LIVE…";
+ $("rules").textContent=`Enters at ${s.config.entryUtc} UTC, holds to the 12:00 UTC expiry (no stop). Worst case at expiry ≤ ${s.config.limitPct}% of capital. Hard cap ${f0(s.config.maxLots)} lots per leg. API keys ${s.keysSet?"are set":"are NOT set"} as Worker secrets.`;
+ if(document.activeElement!==$("cap"))$("cap").value=s.capitalPaper;
+ const r=s.run;
+ if(r){const pr=[];pr.push(`<div class="mut">${r.day} · ${r.live?"live":"paper"} · capital ${usd(r.capital||0)} · BTC ${f0(r.spot||0)} · ${r.done?"entry finished ("+(r.why||"")+")":"entering…"} · orders ${r.orders}</div>`);
+  if(r.fills&&r.fills.length)pr.push(tbl(["Leg","Planned lots","Filled","%"],legsRows(r.fills)));
+  if(r.worstCase!=null)pr.push(`<div style="margin-top:6px">Worst case at expiry <b>${usd(r.worstCase)}</b> (${r.worstCasePct.toFixed(1)}% of capital). `+(r.openLoss!=null?`Open loss now <b class="${r.openLoss>0?"l":""}">${usd(r.openLoss)}</b> vs assumed Delta liquidation at ${usd(r.liqLoss)} (${(r.openLoss/r.liqLoss*100).toFixed(0)}%).`:"")+(r.alert?` <b class="l">ALERT fired</b>`:"")+`</div>`);
+  if(r.trim&&r.trim.length)pr.push(`<div class="l">Shorts exceed longs on ${r.trim.map(t=>t.isC?"call":"put")} side: reduce by hand.</div>`);
+  $("pos").innerHTML=pr.join("")}else $("pos").innerHTML='<span class="mut">No entry yet today.</span>';
+ $("lay").innerHTML=s.layers&&s.layers.runs.length?tbl(["Time UTC","Side","Short","Long","Lots","Credit","Status"],s.layers.runs.map(x=>[x.at,x.d.sd==="P"?"put spread":"call spread",x.d.Ks,x.d.Kl,f0(x.d.n),x.d.credit.toFixed(1),x.done?x.fills.map(q=>q.filled+"/"+q.planned).join(" "):"working"]))+`<div class="mut">Risk used ${s.layers.risk}% of capital.</div>`:'<span class="mut">None.</span>';
+ $("log").textContent=s.log.join("\n")||"(empty)";$("log").scrollTop=1e9;
+ $("hist").innerHTML=s.history.length?tbl(["Day","Mode","Result","Worst case %"],s.history.slice().reverse().map(h=>[h.day,h.live?"live":"paper",(h.why||"")+" "+(h.fills||""),h.worstCasePct!=null?h.worstCasePct.toFixed(1):""])):'<span class="mut">None yet.</span>';
+ window.S=s}
+async function refresh(){try{show(await api("/status"))}catch(e){$("lmsg").textContent=e.message;$("login").hidden=false;$("app").hidden=true}}
+$("go").onclick=()=>{PW=$("pw").value;try{localStorage.setItem("bx_pw",PW)}catch(e){}refresh()};
+$("pw").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+const act=async(p,b)=>{try{show(await api(p,b))}catch(e){alert(e.message)}};
+$("bAuto").onclick=()=>act("/auto",{on:!S.auto});
+$("bLive").onclick=()=>{if(S.mode==="live")act("/mode",{mode:"paper"});else{const c=prompt("LIVE sends real limit orders to Delta with your API key. Type LIVE to confirm:");if(c)act("/mode",{mode:"live",confirm:c})}};
+$("bKill").onclick=()=>act("/kill",{});$("bResume").onclick=()=>act("/resume",{});
+$("bCap").onclick=()=>act("/capital",{capital:Number($("cap").value)});
+$("bEnter").onclick=()=>{const c=prompt("Enter today's trade now ("+(S.mode==="live"?"LIVE orders":"paper")+")? Type ENTER:");if(c)act("/enter",{confirm:c})};
+$("bPlan").onclick=async()=>{$("plan").innerHTML='<span class="mut">Loading Delta prices…</span>';try{const p=await api("/plan");
+ if(!p.trade){$("plan").innerHTML=`<span class="w">No trade: ${p.why}</span>`;return}
+ $("plan").innerHTML=`<div class="mut">Capital ${usd(p.capital)} · BTC ${f0(p.spot)} · size ×${p.size.toFixed(2)} (40% factor ${p.factor.toFixed(2)}${p.hardCapped?", HARD LOT CAP applied":""}) · meets wing cap: ${p.meetsCap} · meets min profit: ${p.meetsMinProfit}</div>`+
+  tbl(["Leg","Lots","Price"],p.legs.map(l=>[`${l.side} ${l.type}-${l.strike}`,f0(l.lots),l.price]))+`<div style="margin-top:6px">Net credit <b>${usd(p.credit)}</b> · worst case at expiry <b>${usd(p.worstCase)}</b> = ${p.worstCasePct.toFixed(1)}% of capital</div>`}catch(e){$("plan").innerHTML=`<span class="l">${e.message}</span>`}};
+if(PW)refresh();setInterval(()=>{if(!$("app").hidden)refresh()},15000);
+</script></main></body></html>

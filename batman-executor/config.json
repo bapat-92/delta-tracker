@@ -1,0 +1,70 @@
+{
+  "_note": "Every rule of the strategy in one place. Numbers come from the lab / Premium eater final plan. No API keys here, ever: keys are read from environment variables only.",
+  "mode": "dry",
+  "schedule": {
+    "expiryUtc": "12:00",
+    "entryUtc": "00:00",
+    "entryHoursBeforeExpiry": 12,
+    "entryDeadlineMin": 30,
+    "holdToExpiry": true,
+    "stopLoss": "none"
+  },
+  "capital": {
+    "baseCapital": 6500,
+    "dryRunCapital": 6500,
+    "useWalletBalance": true,
+    "worstCaseMaxPctOfCapital": 40
+  },
+  "main": {
+    "baseSold": 5000,
+    "baseBought": 1500,
+    "lotBtc": 0.001,
+    "leverage": 100,
+    "equidistant": true,
+    "strikeStep": 200,
+    "minProfitPctOfMargin": 1,
+    "wingCapPctOfMargin": 30,
+    "wingPlan": "Batman-like",
+    "requireCapMet": false,
+    "requireMinProfit": false,
+    "_requireNote": "The lab did NOT skip days when the cap or minimum profit could not be met (best effort). Set true to skip those days; results will differ from the lab.",
+    "_wingPlanChoices": ["Keep lots", "Batman-like", "Max profit"]
+  },
+  "layers": {
+    "enabled": true,
+    "startsAfter": "main-entry",
+    "fromHoursBeforeExpiry": 23,
+    "untilHoursBeforeExpiry": 8,
+    "scanEveryMin": 15,
+    "triggerMovePct": 0.5,
+    "distanceFromPricePct": 1.5,
+    "widthPct": 3,
+    "riskPerLayerPctOfCapital": 5,
+    "allLayersPctOfCapital": 23,
+    "cooldownMinSameSide": 30,
+    "capitalBase": 6500
+  },
+  "orders": {
+    "type": "limit only (no market orders)",
+    "timeInForce": "gtc",
+    "startAt": "mid",
+    "stepSec": 20,
+    "stepFractionOfHalfSpread": 0.25,
+    "maxSlippageFromMarkPct": 2,
+    "longsFirst": true,
+    "shortsOnlyUpToFilledLongsPerSide": true,
+    "minFillPctToKeepPosition": 0,
+    "cancelUnfilledAtDeadline": true
+  },
+  "safety": {
+    "maxLotsPerLegHardCap": 10000,
+    "maxOrdersPerRun": 200,
+    "killSwitchFile": "state/STOP",
+    "liveRequires": ["--live flag", "env DELTA_LIVE=1", "env DELTA_API_KEY", "env DELTA_API_SECRET"],
+    "liquidationAlertAtPctOfLiquidationLoss": 60
+  },
+  "delta": {
+    "baseUrl": "https://api.india.delta.exchange",
+    "underlying": "BTC"
+  }
+}
