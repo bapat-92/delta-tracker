@@ -3328,14 +3328,14 @@ $("dbgo").onclick = async () => {
         syms.forEach(x => { const m = mk(x.c, x.K, r.t0, true); if (!(m > 0)) return; const o = {strike: x.K, bid: m * (1 - spr), ask: m * (1 + spr), mark: m, delta: null, spot: r.spot, symbol: x.sym}; (x.c ? calls : puts).push(o); });
         const row = {lay: E.lay, day: new Date(E.D * 1000).toISOString().slice(0, 10), sl: r.sl, t0: r.t0, spot: r.spot, settle: E.settle, n: calls.length + puts.length, failN, total: syms.length};
         const best = calls.length > 2 && puts.length > 2 ? batmanSearch({calls, puts}, r.spot, {sold, bought, lot, lev, minPct, balanced: $("ibal").checked, equi: $("ieq").checked ? {tol: step} : undefined})[0] : null;
-        if (!best){ row.none = true; results.push(row); return; }
+        if (!best){ row.none = true; row.why = calls.length > 2 && puts.length > 2 ? "no strike combination met the minimum profit" : "option prices missing at entry"; results.push(row); return; }
         let L = [{c: true, K: best.callShort.strike, side: -1, n: sold, e: best.callShort.bid}, {c: true, K: best.callLong.strike, side: 1, n: bought, e: best.callLong.ask},
                    {c: false, K: best.putShort.strike, side: -1, n: sold, e: best.putShort.bid}, {c: false, K: best.putLong.strike, side: 1, n: bought, e: best.putLong.ask}];
         { const MO = window.msOver;   // monthly study: same lot resizing plus outside wings as the lab (loss at expiry capped at X% of margin, profit at least the minimum)
           if (MO && MO.cap > 0){
             best.capBase = best.margin; best.capDollar = MO.cap / 100 * best.margin;
             const pr = protectSearch(best, {calls, puts}, r.spot, MO.cap, lot, minPct / 100 * best.margin), pl = pr.plans[MO.plan || 0];
-            if (!pl || pl.none){ row.none = true; results.push(row); return; }
+            if (!pl || pl.none){ row.none = true; row.why = "protection wings could not keep the loss within the cap at the minimum profit"; results.push(row); return; }
             L = [{c: true, K: best.callShort.strike, side: -1, n: pl.sold, e: best.callShort.bid}, {c: false, K: best.putShort.strike, side: -1, n: pl.sold, e: best.putShort.bid}];
             if (pl.bought > 0) L.push({c: true, K: best.callLong.strike, side: 1, n: pl.bought, e: best.callLong.ask}, {c: false, K: best.putLong.strike, side: 1, n: pl.bought, e: best.putLong.ask});
             pl.ws.forEach(w => L.push({c: w.c, K: w.K, side: 1, n: w.n, e: w.e}));
@@ -3400,7 +3400,7 @@ $("dbgo").onclick = async () => {
           rv.w.combo = rv.fastE ? rv.w.edge : rv.w.itm1; }
         let ch = null;
         if (fin < 0 || RP){ const pts = []; for (let t = r.t0; t <= E.tx; t += 300){ const cb = byT.get(t); if (cb) pts.push([t, cb.close]); } const st = Math.max(1, Math.round(300 / rs)); ch = {pts, pn: path.filter((q, i) => i % st === 0)}; }
-        Object.assign(row, {ch, tx: E.tx, sls, adj, rv, best, margin, fees, fin, minV: isFinite(minV) ? minV : null, minT, b0, b1, b2, credit: best.credit, lo: best.lo, hi: best.hi, width: best.width,
+        Object.assign(row, {ch, tx: E.tx, sls, adj, rv, best, margin, fees, fin, minV: isFinite(minV) ? minV : null, minT, legs: L.map(l => ({c: l.c, K: l.K, side: l.side, n: l.n, e: l.e})), minSpot: (() => { if (minT === null) return null; const cb = byT.get(Math.floor((minT - 300) / 300) * 300); return cb ? cb.close : null; })(), b0, b1, b2, credit: best.credit, lo: best.lo, hi: best.hi, width: best.width,
           strikes: `${best.putShort.strike}/${best.putLong.strike} · ${best.callLong.strike}/${best.callShort.strike}`});
         results.push(row);
       });
@@ -4163,19 +4163,20 @@ function msLayerDay(E, ser, byT, rs, spr, lot, step, c){
     const ms = mk(isC, Ks, t, true), ml = mk(isC, Kl, t, true); if (!(ms > 0) || !(ml > 0)) continue;
     const eS = ms * (1 - spr), eL = ml * (1 + spr), cr = eS - eL, w = Math.abs(Kl - Ks); if (!(cr > 0) || w <= cr) continue;
     const n = Math.floor(c.risk / 100 * c.cap / ((w - cr) * lot)); if (n < 1) continue;
-    layers.push({t, isC, legs: [{c: isC, K: Ks, side: -1, n, e: eS}, {c: isC, K: Kl, side: 1, n, e: eL}], fee: feeOpt(n, eS, sp, lot) + feeOpt(n, eL, sp, lot)});
+    layers.push({t, isC, sp, Ks, Kl, n, cr, legs: [{c: isC, K: Ks, side: -1, n, e: eS}, {c: isC, K: Kl, side: 1, n, e: eL}], fee: feeOpt(n, eS, sp, lot) + feeOpt(n, eL, sp, lot)});
     risk += c.risk; last[sd] = t;
   }
   if (!layers.length) return {n: 0, fin: 0, worst: 0, risk: 0};
-  const fees = layers.reduce((a, l) => a + l.fee, 0); let worst = 0;
+  const fees = layers.reduce((a, l) => a + l.fee, 0); let worst = 0, wT = null;
   for (let t = layers[0].t + rs; t < E.tx; t += rs){
     let v = 0, bad = false;
     for (const L of layers){ if (L.t >= t) continue; v -= L.fee; for (const g of L.legs){ const m = mk(g.c, g.K, t, false); if (m === null){ bad = true; break; } v += g.side * (m - g.e) * g.n * lot; } if (bad) break; }
-    if (!bad && v < worst) worst = v;
+    if (!bad && v < worst){ worst = v; wT = t; }
   }
   let fin = -fees;
   layers.forEach(L => L.legs.forEach(g => { const iv = g.c ? Math.max(E.settle - g.K, 0) : Math.max(g.K - E.settle, 0); fin += g.side * (iv - g.e) * g.n * lot; if (iv > 0) fin -= settleFee(g.n * lot, iv, E.settle); }));
-  return {n: layers.length, fin, worst: Math.min(worst, fin), risk};
+  const wCb = wT === null ? null : byT.get(Math.floor((wT - 300) / 300) * 300);
+  return {n: layers.length, fin, worst: Math.min(worst, fin), risk, wT, wSp: wCb ? wCb.close : null, list: layers.map(l => ({t: l.t, isC: l.isC, sp: l.sp, Ks: l.Ks, Kl: l.Kl, n: l.n, cr: l.cr, eS: l.legs[0].e, eL: l.legs[1].e}))};
 }
 let msStop = false; const msRows = {}, msDays = {};
 const msComp = (v, cap) => { const st = window.msStart || 6500, fz = (window.msSize || 100) / 100; let e = st, pk = st, dd = 0, pkd = st, trd = st; v.forEach(x => { e *= 1 + fz * x / cap; if (e > pk) pk = e; const q = 1 - e / pk; if (q > dd){ dd = q; pkd = pk; trd = e; } }); return {mult: e / st, dd, fin: e, pk: pkd, tr: trd}; };
@@ -4187,7 +4188,11 @@ function msLedgerRows(hr, key){
   let eq = st, pk = st; const out = [];
   (msDays[hr] || []).slice().sort((a, b) => a.day < b.day ? -1 : 1).forEach(d => {
     const x = d.fm + (key === "c" ? d.fl : 0), w = d.wm + (key === "c" ? d.wl : 0), sc = eq * fz / cap, pnl = sc * x, low = eq - sc * w, end = eq + pnl, pk0 = pk; pk = Math.max(pk, end);
-    out.push({day: d.day, trade: (d.tr ? hr + " h" : "no main trade") + (key === "c" && d.nl ? ` + ${d.nl} layer${d.nl > 1 ? "s" : ""}` : ""), size: sc, pnl, start: eq, low, end, peak: pk, ddD: pk - end, ddP: (pk - end) / pk * 100, lowDdP: (pk0 - low) / pk0 * 100});
+    const fmt = t => t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "", hm = t => t ? new Date(t * 1000).toISOString().slice(11, 16) + " UTC" : "";
+    const mainTxt = d.ml ? d.ml.map(l => `${l.side < 0 ? "Sell" : "Buy"} ${l.c ? "C" : "P"}-${l.K} ×${Math.round(l.n * d.mk * sc)} @${f(l.e, 0)}`).join("; ") : "", mainCr = d.ml ? d.ml.reduce((a, l) => a - l.side * l.e * l.n * 0.001, 0) * d.mk * sc : 0;
+    const layTxt = key === "c" && d.ll ? d.ll.map(q => `${hm(q.t)} BTC ${f(q.sp, 0)}: Sell ${q.isC ? "C" : "P"}-${q.Ks} @${f(q.eS, 0)} / Buy ${q.isC ? "C" : "P"}-${q.Kl} @${f(q.eL, 0)} ×${Math.round(q.n * sc)}`).join(" | ") : "";
+    const layCr = key === "c" && d.ll ? d.ll.reduce((a, q) => a + q.cr * q.n * 0.001, 0) * sc : 0;
+    out.push({entry: d.mt ? fmt(d.mt) : "", entrySpot: d.msp, mainTxt, mainCr, layTxt, layCr, why: d.tr ? "" : d.why, settle: d.settle, mainLowT: fmt(d.mwT), mainLowS: d.mwS, mainLowUsd: d.tr ? -sc * d.wm : 0, layLowT: key === "c" ? fmt(d.lwT) : "", layLowS: key === "c" ? d.lwS : null, layLowUsd: key === "c" && d.ll ? -sc * d.wl : 0, day: d.day, trade: (d.tr ? hr + " h" : "no main trade") + (key === "c" && d.nl ? ` + ${d.nl} layer${d.nl > 1 ? "s" : ""}` : ""), size: sc, pnl, start: eq, low, end, peak: pk, ddD: pk - end, ddP: (pk - end) / pk * 100, lowDdP: (pk0 - low) / pk0 * 100});
     eq = end;
   });
   return out;
@@ -4196,12 +4201,13 @@ function msLedger(){
   const hr = Number($("msledh").value), key = $("msledk").value, rows = msLedgerRows(hr, key), box = $("msledt"); if (!rows.length){ box.innerHTML = '<p class="note">No days yet.</p>'; return; }
   const maxDD = rows.reduce((a, r) => r.ddP > a.ddP ? r : a, rows[0]), wd = rows.reduce((a, r) => r.pnl < a.pnl ? r : a, rows[0]);
   box.innerHTML = `<p class="note">${rows.length} days · start ${usdB(rows[0].start)} · end <b>${usdB(rows[rows.length - 1].end)}</b> · deepest fall at the end of a day: <b class="l">${f(maxDD.ddP, 1)}% (${usdB(maxDD.ddD)}) on ${maxDD.day}</b> · worst day ${usdB(wd.pnl)} on ${wd.day}. "Lowest during the day" uses the deepest mark-to-market point of that day.</p>` +
-    `<div class="wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th style="text-align:left">Date</th><th style="text-align:left">Trade taken</th><th>Size (× the lab's $5,000 trade)</th><th>P&amp;L that day</th><th>Capital at start</th><th>Lowest during the day</th><th>Capital at end</th><th>Peak so far</th><th>Drawdown $ (end of day)</th><th>Drawdown %</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td style="text-align:left">${r.day}</td><td style="text-align:left">${esc(r.trade)}</td><td>${f(r.size, 2)}</td><td class="${sg(r.pnl)}">${usdB(r.pnl)}</td><td>${usdB(r.start)}</td><td>${usdB(r.low)}</td><td><b>${usdB(r.end)}</b></td><td>${usdB(r.peak)}</td><td class="${r.ddD > 0 ? "l" : ""}">${r.ddD > 0 ? usdB(-r.ddD) : "–"}</td><td class="${r.ddP > 30 ? "l" : ""}">${r.ddP > 0 ? f(r.ddP, 1) + "%" : "–"}</td></tr>`).join("") + `</tbody></table></div>`;
+    `<div class="wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th style="text-align:left">Date</th><th style="text-align:left">Trade taken (hover for strikes and prices)</th><th>Entry time</th><th>BTC at entry</th><th>Size (× the lab's $5,000 trade)</th><th>P&amp;L that day</th><th>Capital at start</th><th>Lowest during the day (capital · time · BTC)</th><th>Capital at end</th><th>Peak so far</th><th>Drawdown $ (end of day)</th><th>Drawdown %</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td style="text-align:left">${r.day}</td><td style="text-align:left" title="${esc((r.mainTxt ? "Main: " + r.mainTxt + " (credit " + usdB(r.mainCr) + ")" : "No main trade: " + r.why) + (r.layTxt ? "\nLayers: " + r.layTxt.replace(/ \| /g, "\n") + " (credit " + usdB(r.layCr) + ")" : ""))}">${esc(r.trade)}${r.why ? ` <span class="note">(${esc(r.why)})</span>` : ""}</td><td>${esc(r.entry.slice(11) || "–")}</td><td>${r.entrySpot ? f(r.entrySpot, 0) : "–"}</td><td>${f(r.size, 2)}</td><td class="${sg(r.pnl)}">${usdB(r.pnl)}</td><td>${usdB(r.start)}</td><td>${usdB(r.low)}<br><span class="note">${r.mainLowT ? "main " + esc(r.mainLowT.slice(11)) + " · BTC " + f(r.mainLowS, 0) : ""}${r.layLowT ? "<br>layers " + esc(r.layLowT.slice(11)) + " · BTC " + f(r.layLowS, 0) : ""}</span></td><td><b>${usdB(r.end)}</b></td><td>${usdB(r.peak)}</td><td class="${r.ddD > 0 ? "l" : ""}">${r.ddD > 0 ? usdB(-r.ddD) : "–"}</td><td class="${r.ddP > 30 ? "l" : ""}">${r.ddP > 0 ? f(r.ddP, 1) + "%" : "–"}</td></tr>`).join("") + `</tbody></table></div>`;
 }
 function msLedgerCsv(){
   const hr = Number($("msledh").value), key = $("msledk").value, rows = msLedgerRows(hr, key);
-  const csv = ["date,trade,size_x_lab,pnl,capital_start,lowest_during_day,capital_end,peak,drawdown_usd,drawdown_pct"].concat(rows.map(r => [r.day, '"' + r.trade + '"', r.size.toFixed(3), r.pnl.toFixed(2), r.start.toFixed(2), r.low.toFixed(2), r.end.toFixed(2), r.peak.toFixed(2), (-r.ddD).toFixed(2), r.ddP.toFixed(2)].join(","))).join("\n");
+  const q = v => '"' + String(v === null || v === undefined ? "" : v).replace(/"/g, '""') + '"', n2 = (v, d) => v === null || v === undefined || v === "" || isNaN(v) ? "" : Number(v).toFixed(d);
+  const csv = ["date,trade,size_x_lab,pnl,capital_start,lowest_during_day,capital_end,peak,drawdown_usd,drawdown_pct,entry_time_utc,btc_at_entry,main_trade_strikes_lots_prices,main_credit_usd,no_main_trade_reason,main_lowest_time_utc,main_lowest_btc,main_lowest_pnl_usd,layers_time_btc_strikes_prices_lots,layers_credit_usd,layers_lowest_time_utc,layers_lowest_btc,layers_lowest_pnl_usd,btc_settlement"].concat(rows.map(r => [r.day, q(r.trade), r.size.toFixed(3), r.pnl.toFixed(2), r.start.toFixed(2), r.low.toFixed(2), r.end.toFixed(2), r.peak.toFixed(2), (-r.ddD).toFixed(2), r.ddP.toFixed(2), q(r.entry), n2(r.entrySpot, 0), q(r.mainTxt), n2(r.mainCr, 2), q(r.why), q(r.mainLowT), n2(r.mainLowS, 0), n2(r.mainLowUsd, 2), q(r.layTxt), n2(r.layCr, 2), q(r.layLowT), n2(r.layLowS, 0), n2(r.layLowUsd, 2), n2(r.settle, 0)].join(","))).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = `ledger_${hr}h_${key === "c" ? "with_layers" : "main"}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function msRender(){
@@ -4233,7 +4239,7 @@ $("msgo").onclick = async () => {
   const cap = Math.max(0, Number($("mscap").value) || 0), plan = Number($("msplan").value) || 0;
   const num = (id, d) => { const x = Number($(id).value); return x > 0 ? x : d; };
   const minPct = isNaN(Number($("msminp").value)) ? 1 : Number($("msminp").value), layOn = $("mslay").value === "1", capL = num("mscapl", 6500);
-  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} · minimum profit ${minPct}% of margin · loss cap ${cap ? cap + "%" : "off"} (${["keep lots", "Batman-like", "max profit"][plan]}) · lots from the Inverted Batman card: sold ${$("isold").value || "auto"}, bought ${$("ibought").value || "auto"}${$("iauto").checked ? " (auto-sized from funds)" : ""} · equidistant ${$("ieq").checked ? "on" : "off"} · half-spread ${$("dbspr").value}%· compounding daily from $${window.msStart} at ${window.msSize}% of full size${layOn ? ` · layers: ${num("msthr", 0.5)}% move in 15 min, ${num("msoff", 1.5)}% out, ${num("mswid", 3)}% wide, ${num("msrisk", 5)}% risk each, ${num("mstot", 23)}% in total, checked every 15 minutes` : " · layers off"}.`;
+  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} · minimum profit ${minPct}% of margin · loss cap ${cap ? cap + "%" : "off"} (${["keep lots", "Batman-like", "max profit"][plan]}) · lots from the Inverted Batman card: sold ${$("isold").value || "auto"}, bought ${$("ibought").value || "auto"}${$("iauto").checked ? " (auto-sized from funds)" : ""} · equidistant ${$("ieq").checked ? "on" : "off"} · half-spread ${$("dbspr").value}% · compounding daily from $${num("msstart", 6500)} at ${Math.min(100, num("mssize", 100))}% of full size${layOn ? ` · layers: ${num("msthr", 0.5)}% move in 15 min, ${num("msoff", 1.5)}% out, ${num("mswid", 3)}% wide, ${num("msrisk", 5)}% risk each, ${num("mstot", 23)}% in total, checked every 15 minutes` : " · layers off"}.`;
   const lay = layOn ? {thr: num("msthr", 0.5), off: num("msoff", 1.5), wid: num("mswid", 3), risk: num("msrisk", 5), tot: num("mstot", 23), cap: capL, h1: Math.min(23, num("mslh1", 23)), h2: Math.max(1, num("mslh2", 8)), cool: Math.max(0, Number($("mscool").value) || 0)} : null;
   if (lay && lay.h1 <= lay.h2){ msg.className = "note l"; msg.textContent = "Layers must start earlier (more hours before expiry) than they end."; return; }
   window.msStart = num("msstart", 6500); window.msSize = Math.min(100, num("mssize", 100)); window.msLayOn = layOn; window.msCapL = capL; window.msCapC = 5000 + Math.round(lay ? lay.tot / 100 * capL : 0);
@@ -4252,7 +4258,7 @@ $("msgo").onclick = async () => {
         const R = R0.filter(r => r.sl === "H" + hr), fm = [], wm = [], fl = [], wl = [], fc = [], wc = [];
         R.forEach(r => {
           const okm = !r.none && r.margin > 0, k = okm ? 5000 / r.margin : 0, fMain = okm ? r.fin * k : 0, wMain = okm ? Math.max(0, -Math.min(r.minV === null ? 0 : r.minV, r.fin) * k) : 0, L = r.lay && r.lay.n > 0 ? r.lay : null;
-          if (okm || (r.lay && r.lay.n > 0)) msDays[hr].push({day: r.day, fm: fMain, fl: r.lay && r.lay.n > 0 ? r.lay.fin : 0, wm: wMain, wl: r.lay && r.lay.n > 0 ? Math.max(0, -r.lay.worst) : 0, nl: r.lay && r.lay.n > 0 ? r.lay.n : 0, tr: okm});
+          if (okm || (r.lay && r.lay.n > 0)) msDays[hr].push({day: r.day, fm: fMain, fl: r.lay && r.lay.n > 0 ? r.lay.fin : 0, wm: wMain, wl: r.lay && r.lay.n > 0 ? Math.max(0, -r.lay.worst) : 0, nl: r.lay && r.lay.n > 0 ? r.lay.n : 0, tr: okm, why: r.why || "", mt: okm ? r.t0 : null, msp: okm ? r.spot : null, mk: k, ml: okm ? r.legs : null, mwT: okm ? r.minT : null, mwS: okm ? r.minSpot : null, settle: r.settle, ll: r.lay && r.lay.n > 0 ? r.lay.list : null, lwT: r.lay && r.lay.n > 0 ? r.lay.wT : null, lwS: r.lay && r.lay.n > 0 ? r.lay.wSp : null});
           if (okm){ fm.push(fMain); wm.push(wMain / 50); }
           if (L){ fl.push(L.fin); wl.push(Math.max(0, -L.worst) / capL * 100); }
           if (okm || L){ fc.push(fMain + (L ? L.fin : 0)); wc.push((wMain + (L ? Math.max(0, -L.worst) : 0)) / window.msCapC * 100); }
