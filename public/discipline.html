@@ -66,20 +66,39 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .empty{color:var(--muted);font-size:13px;padding:20px 0;text-align:center}
 .saved{color:var(--green);font-size:13px;margin-left:8px}
 .err{color:var(--red);font-size:13px}
+.qbanner{position:sticky;top:0;z-index:60;background:#0F6E56;color:#fff;border-bottom:4px solid #EF9F27;padding:14px 20px;text-align:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.qbanner .lbl{display:inline-block;background:#EF9F27;color:#412402;font:600 11px system-ui,sans-serif;letter-spacing:.08em;padding:2px 10px;border-radius:99px;margin-bottom:6px}
+.qbanner p{margin:0 auto;max-width:860px;font:italic 19px/1.4 Georgia,"Times New Roman",serif;transition:opacity .4s}
+.qbanner small{display:block;margin-top:4px;color:#FAC775;font-size:13px;transition:opacity .4s}
+.qbanner.fade p,.qbanner.fade small{opacity:0}
+@media (max-width:600px){.qbanner p{font-size:16px}}
+.tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:6px;border-radius:50%;background:var(--neutral);color:var(--muted);font:600 13px Georgia,serif;cursor:help;vertical-align:1px;outline:none}
+.tip::after{content:attr(data-q) "\A\2014  Charlie Munger";white-space:pre-line;position:absolute;left:50%;top:28px;transform:translateX(-50%) translateY(4px);width:260px;padding:10px 12px;border-radius:8px;background:var(--text);color:var(--bg);font:italic 14px/1.45 Georgia,serif;text-align:left;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.tip:hover::after,.tip:focus::after{opacity:1;transform:translateX(-50%) translateY(0)}
+.floatq{position:fixed;z-index:100;width:min(320px,calc(100vw - 24px));padding:14px 34px 14px 16px;border-radius:12px;background:var(--card);border:1px solid var(--border);border-left:4px solid var(--green);box-shadow:0 10px 30px rgba(0,0,0,.18);opacity:0;transform:translateY(12px);transition:opacity .6s,transform .6s;pointer-events:none}
+.floatq.on{opacity:1;transform:translateY(0);pointer-events:auto;animation:bob 4s ease-in-out .6s infinite}
+@keyframes bob{0%,100%{translate:0 0}50%{translate:0 -6px}}
+.floatq p{margin:0;font:italic 16px/1.45 Georgia,serif}
+.floatq small{display:block;margin-top:6px;color:var(--muted);font-size:12px}
+.floatq button{position:absolute;top:6px;right:6px;background:none;border:0;color:var(--muted);font-size:18px;padding:2px 8px}
+@media (prefers-reduced-motion:reduce){.floatq.on{animation:none}}
+.stop q{display:block;margin-top:10px;font:italic 15px Georgia,serif;opacity:.95}
 </style>
 </head>
 <body>
+<div class="qbanner" id="quote" title="Click for another quote"><span class="lbl">PATIENCE &middot; DISCIPLINE &middot; COMPOUNDING</span><p id="qText"></p><small id="qBy"></small></div>
 <div class="wrap">
 <header>
   <h1>Discipline tracker</h1>
   <a href="https://delta-tracker.bapatdileep92.workers.dev/">&larr; Back to position tracker</a>
 </header>
 
+
 <div class="grid">
 
   <!-- 1. Stop bar -->
   <section class="card full">
-    <h2>1. Today's stop bar</h2>
+    <h2>1. Today's stop bar<span class="tip" tabindex="0" aria-label="Charlie Munger: The big money is not in the buying and selling, but in the waiting." data-q="The big money is not in the buying and selling, but in the waiting.">&ldquo;</span></h2>
     <p class="sub">Update your P&amp;L for today during the session. When it reaches either stop, the page tells you to stop trading.</p>
     <div class="row">
       <label>Today's P&amp;L so far<input type="number" id="pnl" step="any"></label>
@@ -91,6 +110,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     <div class="stop" id="stop">
       <b id="stopTitle">STOP TRADING</b>
       <span id="stopText"></span>
+      <q>It never was my thinking that made the big money for me. It always was my sitting. (Jesse Livermore)</q>
       <div class="ov">To resume anyway, type OVERRIDE. It will be recorded as a broken rule for today.<br>
         <input type="text" id="ovIn" autocomplete="off"> <button id="ovBtn">Override</button> <span class="err" id="ovErr"></span></div>
     </div>
@@ -98,7 +118,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <!-- 2. Corridor -->
   <section class="card full">
-    <h2>2. Plan corridor</h2>
+    <h2>2. Plan corridor<span class="tip" tabindex="0" aria-label="Charlie Munger: The first rule of compounding: never interrupt it unnecessarily." data-q="The first rule of compounding: never interrupt it unnecessarily.">&ldquo;</span></h2>
     <p class="sub">Your cumulative P&amp;L compared with your plan (the sum of each day's target). Going outside the band in either direction is a warning sign.</p>
     <div id="corridor"></div>
     <div class="legend">
@@ -112,7 +132,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <!-- 3. Calendar -->
   <section class="card">
-    <h2>3. Rule calendar</h2>
+    <h2>3. Rule calendar<span class="tip" tabindex="0" aria-label="Charlie Munger: It is remarkable how much long-term advantage people like us have gotten by trying to be consistently not stupid, instead of trying to be very intelligent." data-q="It is remarkable how much long-term advantage people like us have gotten by trying to be consistently not stupid, instead of trying to be very intelligent.">&ldquo;</span></h2>
     <p class="sub">One square per day for the last 18 weeks, Monday at the top.</p>
     <div class="cal" id="cal"></div>
     <div class="legend">
@@ -125,7 +145,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <!-- 4. Score -->
   <section class="card">
-    <h2>4. Discipline score</h2>
+    <h2>4. Discipline score<span class="tip" tabindex="0" aria-label="Charlie Munger: Spend each day trying to be a little wiser than you were when you woke up." data-q="Spend each day trying to be a little wiser than you were when you woke up.">&ldquo;</span></h2>
     <p class="sub">Measures whether you followed your rules, not how much you made.</p>
     <div class="metrics">
       <div class="m"><small>Current streak</small><b id="mStreak">0</b></div>
@@ -138,7 +158,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <!-- Log -->
   <section class="card">
-    <h2>End-of-day log</h2>
+    <h2>End-of-day log<span class="tip" tabindex="0" aria-label="Charlie Munger: Invert, always invert." data-q="Invert, always invert.">&ldquo;</span></h2>
     <p class="sub">Log every trading day, including bad ones. The checkboxes are filled in from your numbers, but you confirm them.</p>
     <div class="row">
       <label>Date<input type="date" id="lDate"></label>
@@ -153,7 +173,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <!-- Settings -->
   <section class="card">
-    <h2>Rules</h2>
+    <h2>Rules<span class="tip" tabindex="0" aria-label="Charlie Munger: All I want to know is where I'm going to die, so I'll never go there." data-q="All I want to know is where I'm going to die, so I'll never go there.">&ldquo;</span></h2>
     <p class="sub">Your current limits. Each logged day keeps the limits that applied that day, so you can raise the target as your plan steps up.</p>
     <div class="row">
       <label>Daily target (profit cap)<input type="number" id="sT" min="1" step="any"></label>
@@ -170,7 +190,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
   <!-- History -->
   <section class="card full">
     <div class="row" style="justify-content:space-between;align-items:center">
-      <h2>History</h2>
+      <h2>History<span class="tip" tabindex="0" aria-label="Charlie Munger: Knowing what you don't know is more useful than being brilliant." data-q="Knowing what you don't know is more useful than being brilliant.">&ldquo;</span></h2>
       <div class="row">
         <button id="expJson">Export backup</button>
         <button id="expCsv">Export CSV</button>
@@ -183,6 +203,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 
 </div>
 </div>
+
+<div class="floatq" id="floatq" role="status" aria-live="polite"><button id="fqClose" aria-label="Close quote">&times;</button><p id="fqText"></p><small>&mdash; Charlie Munger</small></div>
 
 <script>
 (function(){
@@ -338,6 +360,40 @@ $('expCsv').onclick=()=>{const rows=[['date','result','target','loss_limit','sto
 $('impFile').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const p=JSON.parse(rd.result);
   if(!p.entries)throw 0;if(!confirm('Merge '+Object.keys(p.entries).length+' days from this backup into your data?'))return;
   Object.assign(S.entries,p.entries);if(p.settings)S.settings=Object.assign(S.settings,p.settings);save();renderAll();alert('Backup imported.')}catch(e){alert('That file is not a valid backup.')}};rd.readAsText(f);ev.target.value=''};
+
+/* ---------- Quotes ---------- */
+const QUOTES=[
+ ['The big money is not in the buying and selling, but in the waiting.','Charlie Munger'],
+ ['The first rule of compounding: never interrupt it unnecessarily.','Charlie Munger'],
+ ['It is remarkable how much long-term advantage people like us have gotten by trying to be consistently not stupid, instead of trying to be very intelligent.','Charlie Munger'],
+ ['Spend each day trying to be a little wiser than you were when you woke up.','Charlie Munger'],
+ ['All I want to know is where I\'m going to die, so I\'ll never go there.','Charlie Munger'],
+ ['Invert, always invert.','Charlie Munger'],
+ ['It never was my thinking that made the big money for me. It always was my sitting.','Jesse Livermore, in Reminiscences of a Stock Operator'],
+ ['He that can have patience can have what he will.','Benjamin Franklin'],
+ ['Rivers know this: there is no hurry. We shall get there some day.','A. A. Milne, Winnie-the-Pooh'],
+ ['Discipline is the bridge between goals and accomplishment.','Jim Rohn'],
+ ['A small daily gain, protected every day, beats a big gain given back.','Your own rule'],
+];
+let qi=Math.floor(Math.random()*QUOTES.length);
+function showQuote(){const q=QUOTES[qi];$('qText').textContent='\u201C'+q[0]+'\u201D';$('qBy').textContent='\u2014 '+q[1]}
+function nextQuote(){const b=$('quote');b.classList.add('fade');setTimeout(()=>{qi=(qi+1)%QUOTES.length;showQuote();b.classList.remove('fade')},400)}
+showQuote();setInterval(nextQuote,20000);$('quote').onclick=nextQuote;
+
+/* Floating Munger quote at a random spot every 5 minutes, visible for 25 seconds */
+const MUNGER=QUOTES.filter(q=>q[1]==='Charlie Munger').map(q=>q[0]);
+let fqLast=-1,fqTimer=null;
+function floatQuote(){
+  const box=$('floatq');let i;do{i=Math.floor(Math.random()*MUNGER.length)}while(i===fqLast&&MUNGER.length>1);fqLast=i;
+  $('fqText').textContent='\u201C'+MUNGER[i]+'\u201D';
+  const w=Math.min(320,window.innerWidth-24),h=150;
+  box.style.left=Math.round(12+Math.random()*Math.max(0,window.innerWidth-w-24))+'px';
+  const bh=$('quote').offsetHeight+12;box.style.top=Math.round(bh+Math.random()*Math.max(0,window.innerHeight-h-bh-12))+'px';
+  box.classList.add('on');clearTimeout(fqTimer);fqTimer=setTimeout(()=>box.classList.remove('on'),25000);
+}
+$('fqClose').onclick=()=>{$('floatq').classList.remove('on');clearTimeout(fqTimer)};
+setInterval(floatQuote,5*60*1000);
+if(/[?&]quotetest/.test(location.search))setTimeout(floatQuote,1500);
 
 function renderAll(){fillSettings();renderLive();renderCorridor();renderCal();renderScore();renderHist()}
 $('lDate').value=todayStr();renderAll();prefillLog();
