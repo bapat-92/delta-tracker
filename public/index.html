@@ -50,7 +50,7 @@ h1{padding-right:170px}
 #secList label{flex-direction:row;align-items:center;gap:6px;font-size:14px;color:var(--fg)}
 #secList input{width:auto}
 #secPanel summary{cursor:pointer}
-#cum{position:fixed;top:calc(48px + env(safe-area-inset-top,0px));right:8px;z-index:20;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:6px 12px;text-align:right;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#cum{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:20;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:6px 12px;text-align:right;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 #cum .cl{font-size:10px;letter-spacing:.1em;color:var(--mut);font-weight:700}
 #cum .cv{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
 #cum .cn{font-size:11px;color:var(--mut)}
@@ -64,9 +64,6 @@ html.exp body > .card:not(.expkeep), html.exp #cum, html.exp h1, html.exp #expCa
 #expBanner{display:none;background:rgba(255,160,0,.15);border:1px solid rgba(255,160,0,.6);border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:600}
 html.exp #expBanner{display:block}
 #expFrame{width:100%;border:0;min-height:420px;background:transparent}
-#discLink{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:21;background:var(--acc);color:#fff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:600;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.15)}
-#discLink:hover{filter:brightness(1.1)}
-html.exp #discLink{display:none !important}
 </style>
 <script>
 // Experiment zone: the same page opened as ?zone=exp keeps its own saved legs and settings (every saved key gets an "exp:" prefix), and makes no sound or notifications
@@ -78,7 +75,6 @@ html.exp #discLink{display:none !important}
 </script>
 </head>
 <body>
-<a id="discLink" href="/discipline">Discipline tracker</a>
 <div id="cum" title="Total P&L of closed and expired positions only. Open positions are not included.">
   <div class="cl">CLOSED P&amp;L</div><div class="cv" id="cumVal">$0</div><div class="cn" id="cumN">0 trades</div>
 </div>
@@ -508,6 +504,10 @@ html.exp #discLink{display:none !important}
     <label>Layers until (h before expiry)<input id="mslh2" type="number" min="1" max="22" value="8"></label>
     <label>When may layers start?<select id="mslafter"><option value="0">Independent of the main trade (from the hour above)</option><option value="1">Only after the main trade's entry time (any day)</option><option value="2">Only after the main trade's entry, and only on days a main trade is taken</option></select></label>
     <label>Minutes between layers on the same side<input id="mscool" type="number" min="0" step="15" value="30"></label>
+    <label>Structure<select id="msstruct"><option value="bat">Inverted Batman (as set above)</option><option value="strangle">Short strangle: all combinations of the entry hours and settings below</option></select></label>
+    <label>Strangle: distance of the short strikes from price (%, one or several, e.g. 3,3.5,4,5)<input id="msdist" type="text" value="3,3.5,4,5"></label>
+    <label>Strangle: wings beyond the short strikes (%, 0 = no wings, one or several, e.g. 0,1.5)<input id="mswing" type="text" value="0"></label>
+    <label>Strangle: hard stop (% of capital, 0 = none)<input id="msstopx" type="number" min="0" step="5" value="50"></label>
     <button id="msgo" type="button">Start monthly study</button>
     <button id="msstop" type="button" disabled>Stop after this month</button>
   </div>
@@ -3332,6 +3332,9 @@ $("dbgo").onclick = async () => {
         const calls = [], puts = [];
         syms.forEach(x => { const m = mk(x.c, x.K, r.t0, true); if (!(m > 0)) return; const o = {strike: x.K, bid: m * (1 - spr), ask: m * (1 + spr), mark: m, delta: null, spot: r.spot, symbol: x.sym}; (x.c ? calls : puts).push(o); });
         const row = {lay: (window.msOver && window.msOver.lay && window.msOver.lay.after ? (E.layBy = E.layBy || {})[r.t0] || (E.layBy[r.t0] = msLayerDay(E, ser, byT, rs, spr, lot, step, Object.assign({}, window.msOver.lay, {h1: Math.min(window.msOver.lay.h1, (E.tx - r.t0) / 3600)}))) : E.lay), day: new Date(E.D * 1000).toISOString().slice(0, 10), sl: r.sl, t0: r.t0, spot: r.spot, settle: E.settle, n: calls.length + puts.length, failN, total: syms.length};
+        if (window.msOver && window.msOver.strangle){ const ST = window.msOver.strangle;   // monthly study, short strangle grid: one result per distance and wing setting
+          for (const sd of ST.dists) for (const sw of ST.wings) results.push(Object.assign({}, row, {sd, sw}, msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, sd, sw, ST.stop)));
+          return; }
         const best = calls.length > 2 && puts.length > 2 ? batmanSearch({calls, puts}, r.spot, {sold, bought, lot, lev, minPct, balanced: $("ibal").checked, equi: $("ieq").checked ? {tol: step} : undefined})[0] : null;
         if (!best){ row.none = true; row.why = calls.length > 2 && puts.length > 2 ? "no strike combination met the minimum profit" : "option prices missing at entry"; results.push(row); return; }
         let L = [{c: true, K: best.callShort.strike, side: -1, n: sold, e: best.callShort.bid}, {c: true, K: best.callLong.strike, side: 1, n: bought, e: best.callLong.ask},
@@ -3410,6 +3413,7 @@ $("dbgo").onclick = async () => {
         results.push(row);
       });
     }
+    if (window.msOver && window.msOver.strangle){ window.dbLast = results; prog.className = "note"; prog.textContent = "Strangle month done."; return; }
     window.dbLast = results; window.dbCfg = {days, spr: spr * 100, minPct, sold, bought, lev, lot, step: resName, stop_loss_pct: slv.join("/"), stop_loss_of: $("dbsb").value, frac: Number($("rcfrac").value) || 50, amin: $("dbamin").value, apct: $("dbapct").value, rank: $("dbrank").value, cush: $("rccush").value, maxLoss: $("rcloss").value || $("imaxd").value, maxCost: $("rccost").value}; $("dbcsv").disabled = false; dbCacheInfo();
     const usd = v => (v < 0 ? "-$" : "$") + f(Math.abs(v), 0), tz = t => new Date(t * 1000).toLocaleString("en-GB", {timeZone: "Europe/Berlin", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false});
     let h = `<p class="note">${f(sold, 0)} sold / ${f(bought, 0)} bought lots per leg, leverage ${f(lev, 0)}x, minimum profit ${f(minPct, 1)}% of margin, assumed half-spread ${f(spr * 100, 1)}%, fees included (entry fees and settlement fees). Times in CET. Capital used = estimated margin of the sold lots.</p>`;
@@ -4152,6 +4156,95 @@ $("hstop").onclick = () => { hStop = true; $("hmsg").textContent += " Stopping鈥
 
 // ---------- Monthly study ----------
 
+
+// ---------- Short strangle grid (monthly study) ----------
+function msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, dist, wing, stopX){
+  const spot = r.spot, fl = x => Math.floor(x / step) * step, ce = x => Math.ceil(x / step) * step, find = (arr, K) => arr.find(o => o.strike === K);
+  const kc = ce(spot * (1 + dist / 100)), kp = fl(spot * (1 - dist / 100)), sc = find(calls, kc), sp = find(puts, kp);
+  if (!sc || !sp) return {none: true, why: "short strikes not priced"};
+  const L = [{c: true, K: kc, side: -1, n: sold, e: sc.bid}, {c: false, K: kp, side: -1, n: sold, e: sp.bid}], margin = sold * 2 * lot * spot / lev, k = 5000 / margin;
+  if (wing > 0){
+    const wc = find(calls, ce(spot * (1 + (dist + wing) / 100))), wp = find(puts, fl(spot * (1 - (dist + wing) / 100)));
+    if (!wc || !wp) return {none: true, why: "wing strikes not priced"};
+    L.push({c: true, K: wc.strike, side: 1, n: sold, e: wc.ask}, {c: false, K: wp.strike, side: 1, n: sold, e: wp.ask});
+    const ks = L.map(l => l.K), pts = [0, ...ks, 3 * Math.max(...ks)]; let W = Infinity;
+    pts.forEach(S => { const v = L.reduce((t, l) => t + l.side * ((l.c ? Math.max(S - l.K, 0) : Math.max(l.K - S, 0)) - l.e) * l.n * lot, 0); if (v < W) W = v; });
+    W = -W; if (!(W > 0)) return {none: true, why: "no loss at expiry"};
+    const sc2 = 0.4 * margin / W; L.forEach(l => { l.n = Math.max(1, Math.round(l.n * sc2)); });       // wings: size so the worst case at expiry is 40% of the margin
+  }
+  const fees = L.reduce((t, l) => t + feeOpt(l.n, l.e, spot, lot), 0);
+  const pnlAt = t => { let v = 0; for (const l of L){ const m = mk(l.c, l.K, t, false); if (m === null) return null; v += l.side * (m - l.e) * l.n * lot; } return v - fees; };
+  let minV = Infinity, hit = null;
+  for (let t = r.t0 + rs; t < E.tx; t += rs){
+    const v = pnlAt(t); if (v === null) continue; if (v < minV) minV = v;
+    if (hit === null && stopX > 0 && v * k <= -stopX / 100 * 5000){      // first step at which the open loss reaches the stop: close everything at the next quote (spread against you plus fees)
+      let pv = -fees; for (const l of L){ const m = mk(l.c, l.K, t, false), px = l.side === -1 ? m * (1 + spr) : m * (1 - spr); pv += l.side * (px - l.e) * l.n * lot - feeOpt(l.n, px, spot, lot); }
+      hit = {t, pv};
+    }
+  }
+  let fin = -fees; L.forEach(l => { const intr = l.c ? Math.max(E.settle - l.K, 0) : Math.max(l.K - E.settle, 0); fin += l.side * (intr - l.e) * l.n * lot; if (intr > 0) fin -= settleFee(l.n * lot, intr, E.settle); });
+  const low = Math.min(isFinite(minV) ? minV : fin, fin);
+  return {none: false, margin, fin, pct: fin * k / 50, lowPct: low * k / 50, fillPct: hit ? hit.pv * k / 50 : null, kc, kp, nLots: L[0].n};
+}
+function msGridSim(days, size, stopX, mode, start){      // mode 0 no stop, 1 stop exits at exactly -X%, 2 stop exits at the first check past -X% (real fill)
+  let e = start, pk = start, dd = 0, stops = 0, wd = 0;
+  for (const d of days){
+    let x = d.pct * size / 100;
+    if (mode && stopX > 0 && d.lowPct * size / 100 <= -stopX){ stops++; x = mode === 1 ? -stopX : (d.fillPct !== null ? Math.max(d.fillPct * size / 100, -100) : -stopX); }
+    wd = Math.min(wd, x); e = Math.max(0, e * (1 + x / 100)); pk = Math.max(pk, e); if (pk > 0) dd = Math.max(dd, 1 - e / pk);
+  }
+  return {end: e, dd: dd * 100, stops, wd};
+}
+function msGridRows(){
+  const G = window.msGrid || {}, size = window.msSize || 100, start = window.msStart || 6500, stopX = window.msStopX || 0;
+  return Object.values(G).sort((a, b) => a.hr - b.hr || a.sw - b.sw || a.sd - b.sd).map(g => {
+    const p = g.days.map(d => d.pct).sort((x, y) => x - y), n = p.length, avg = n ? p.reduce((t, x) => t + x, 0) / n : 0;
+    return Object.assign({}, g, {n, avg, med: n ? p[Math.floor((n - 1) / 2)] : 0, win: n ? p.filter(x => x > 0).length / n * 100 : 0, worst: n ? p[0] : 0, lowest: n ? Math.min(...g.days.map(d => d.lowPct)) : 0, s0: msGridSim(g.days, size, stopX, 0, start), s1: msGridSim(g.days, size, stopX, 1, start), s2: msGridSim(g.days, size, stopX, 2, start)});
+  });
+}
+function msGridRender(){
+  const o = $("msout"), R = msGridRows(); if (!R.length){ o.innerHTML = ""; return; }
+  const stopX = window.msStopX || 0, size = window.msSize || 100;
+  let h = `<p class="note"><b>Short strangle, all combinations.</b> Daily result in % of the strangle's capital (margin of the sold lots), daily compounding from ${usdB(window.msStart || 6500)} at ${size}% of full size. "Stop exact" exits at exactly -${stopX}% when the open loss reaches it; "stop filled" exits at the first 1-minute check after the loss passed it, with spread and fees, which is closer to a real fill. Without a stop the lowest point of a day is only an open loss; with wings the lots are sized so the worst case at expiry is 40% of the margin.</p>`;
+  h += `<div class="wrap"><table><thead><tr><th>Entry (h)</th><th>Short strikes from price</th><th>Wings</th><th>Days</th><th>Average day</th><th>Median day</th><th>Win rate</th><th>Worst day (at expiry)</th><th>Worst open loss</th><th>End, no stop</th><th>Stop days</th><th>End, stop exact</th><th>End, stop filled</th><th>Max drawdown (stop filled)</th></tr></thead><tbody>` +
+    R.map(g => `<tr><td>${g.hr}</td><td>${g.sd}%</td><td>${g.sw ? g.sw + "%" : "none (naked)"}</td><td>${g.n}${g.none ? ` (+${g.none} no trade)` : ""}</td><td class="${sg(g.avg)}">${f(g.avg, 2)}%</td><td>${f(g.med, 2)}%</td><td>${f(g.win, 0)}%</td><td class="l">${f(g.worst, 1)}%</td><td class="${g.lowest < -stopX && stopX ? "l" : ""}">${f(g.lowest, 1)}%</td><td>${usdB(g.s0.end)}</td><td>${g.s1.stops}</td><td><b>${usdB(g.s1.end)}</b></td><td><b>${usdB(g.s2.end)}</b></td><td class="${g.s2.dd > 60 ? "l" : ""}">${f(g.s2.dd, 0)}%</td></tr>`).join("") + `</tbody></table></div>` +
+    `<p><button type="button" id="msgridcsv">Download all combinations (summary and every day) as CSV</button></p><p class="note"><b>${esc(window.msInfo || "")}</b></p>`;
+  o.innerHTML = h;
+  $("msgridcsv").onclick = () => {
+    const rows = msGridRows(), ln = [["entry_h", "short_pct", "wing_pct", "days", "avg_day_pct", "median_day_pct", "win_rate_pct", "worst_day_pct", "worst_open_loss_pct", "end_no_stop", "stop_days", "end_stop_exact", "end_stop_filled", "maxdd_stop_filled_pct"].join(",")];
+    rows.forEach(g => ln.push([g.hr, g.sd, g.sw, g.n, g.avg.toFixed(3), g.med.toFixed(3), g.win.toFixed(1), g.worst.toFixed(2), g.lowest.toFixed(2), g.s0.end.toFixed(0), g.s1.stops, g.s1.end.toFixed(0), g.s2.end.toFixed(0), g.s2.dd.toFixed(1)].join(",")));
+    ln.push(""); ln.push("entry_h,short_pct,wing_pct,date,day_pct,lowest_open_loss_pct,stop_fill_pct");
+    rows.forEach(g => g.days.forEach(d => ln.push([g.hr, g.sd, g.sw, d.day, d.pct.toFixed(3), d.lowPct.toFixed(3), d.fillPct === null ? "" : d.fillPct.toFixed(3)].join(","))));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ln.join("\n")], {type: "text/csv"})); a.download = "strangle_grid.csv"; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+async function msStrangleRun(a, b, hrs){
+  const msg = $("msmsg"), lst = (v, lo, hi) => [...new Set(String(v).split(/[,\s]+/).filter(x => x !== "").map(Number).filter(x => !isNaN(x) && x >= lo && x <= hi))].sort((x, y) => x - y);
+  const dists = lst($("msdist").value, 0.5, 20), wings = lst($("mswing").value, 0, 10), stopX = Math.max(0, Number($("msstopx").value) || 0);
+  if (!dists.length || !wings.length){ msg.className = "note l"; msg.textContent = "Enter at least one distance (for example 3,4) and one wing width (0 = no wings)."; return; }
+  const minPct = isNaN(Number($("msminp").value)) ? 1 : Number($("msminp").value), num = (id, d) => { const x = Number($(id).value); return x > 0 ? x : d; };
+  window.msStart = num("msstart", 6500); window.msSize = Math.min(100, num("mssize", 100)); window.msStopX = stopX; window.msGrid = {};
+  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} 路 short strikes ${dists.join(", ")}% from price 路 wings ${wings.join(", ")}% 路 hard stop ${stopX ? stopX + "% of capital" : "off"} 路 ${$("isold").value || "auto"} sold lots as the base size 路 half-spread ${$("dbspr").value}% 路 fees included 路 compounding daily from $${window.msStart} at ${window.msSize}% of full size.`;
+  msStop = false; $("msgo").disabled = true; $("msstop").disabled = false; msg.className = "note"; $("msout").innerHTML = "";
+  const sf = $("dbfrom").value, st = $("dbto").value, sx = $("dbres").value;
+  try {
+    for (let m = a; m <= b && !msStop; m++){
+      const y = Math.floor(m / 12), mo = m % 12, d0 = new Date(Date.UTC(y, mo, 1)), d1 = new Date(Date.UTC(y, mo + 1, 0)), lab = `${y}-${String(mo + 1).padStart(2, "0")}`;
+      msg.textContent = `Month ${lab} (${m - a + 1}/${b - a + 1}): downloading and testing ${hrs.length * dists.length * wings.length} combinations鈥;
+      $("dbfrom").value = d0.toISOString().slice(0, 10); $("dbto").value = d1.toISOString().slice(0, 10); $("dbres").value = "1m";
+      window.msOver = {hours: hrs, cap: 0, plan: 0, fetchHr: 23, lay: null, minPct, strangle: {dists, wings, stop: stopX}}; window.dbLast = null;
+      await $("dbgo").onclick();
+      (window.dbLast || []).forEach(r => {
+        if (r.sd === undefined) return; const hr = Number(String(r.sl).slice(1)), key = hr + "|" + r.sd + "|" + r.sw, g = window.msGrid[key] = window.msGrid[key] || {hr, sd: r.sd, sw: r.sw, days: [], none: 0};
+        if (r.none) g.none++; else g.days.push({day: r.day, pct: r.pct, lowPct: r.lowPct, fillPct: r.fillPct});
+      });
+      window.dbLast = null; $("dbout").innerHTML = ""; msGridRender();
+    }
+    msg.textContent = msStop ? "Stopped. Start again from the next month to continue." : `Done: ${b - a + 1} months.`;
+  } catch (e){ msg.className = "note l"; msg.textContent = "Failed: " + e.message; }
+  window.msOver = null; $("dbfrom").value = sf; $("dbto").value = st; $("dbres").value = sx; $("msgo").disabled = false; $("msstop").disabled = true;
+}
+
 // ---------- Layers ("premium eater") for one expiry ----------
 function msLayerDay(E, ser, byT, rs, spr, lot, step, c){
   const mk = (isC, K, t, o) => { const a = ser.get(`${isC ? "C" : "P"}-BTC-${K}-${E.code}`); return a ? dbMark(a, t, o, rs) : null; };
@@ -4244,6 +4337,7 @@ $("msgo").onclick = async () => {
   let a = par($("msfrom").value), b = par($("msto").value); if (b === null) b = ymNow; if (a === null) a = b - 23; if (b > ymNow) b = ymNow;
   if (a > b || b - a > 36){ msg.className = "note l"; msg.textContent = "Choose a first month before the last month (at most 37 months)."; return; }
   const hrs = [...new Set(String($("mshr").value).split(/[,\s]+/).map(Number).filter(x => x >= 1 && x <= 23))].sort((x, y) => x - y); if (!hrs.length){ msg.className = "note l"; msg.textContent = "Enter entry hours between 1 and 23, for example 10,12,14."; return; }
+  if ($("msstruct").value === "strangle") return msStrangleRun(a, b, hrs);
   const cap = Math.max(0, Number($("mscap").value) || 0), plan = Number($("msplan").value) || 0;
   const num = (id, d) => { const x = Number($(id).value); return x > 0 ? x : d; };
   const minPct = isNaN(Number($("msminp").value)) ? 1 : Number($("msminp").value), layOn = $("mslay").value === "1", capL = num("mscapl", 6500);
