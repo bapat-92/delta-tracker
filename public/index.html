@@ -50,7 +50,7 @@ h1{padding-right:170px}
 #secList label{flex-direction:row;align-items:center;gap:6px;font-size:14px;color:var(--fg)}
 #secList input{width:auto}
 #secPanel summary{cursor:pointer}
-#cum{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:20;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:6px 12px;text-align:right;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#cum{position:fixed;top:calc(48px + env(safe-area-inset-top,0px));right:8px;z-index:20;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:6px 12px;text-align:right;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 #cum .cl{font-size:10px;letter-spacing:.1em;color:var(--mut);font-weight:700}
 #cum .cv{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
 #cum .cn{font-size:11px;color:var(--mut)}
@@ -64,6 +64,9 @@ html.exp body > .card:not(.expkeep), html.exp #cum, html.exp h1, html.exp #expCa
 #expBanner{display:none;background:rgba(255,160,0,.15);border:1px solid rgba(255,160,0,.6);border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:600}
 html.exp #expBanner{display:block}
 #expFrame{width:100%;border:0;min-height:420px;background:transparent}
+#discLink{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:21;background:var(--acc);color:#fff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:600;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#discLink:hover{filter:brightness(1.1)}
+html.exp #discLink{display:none !important}
 </style>
 <script>
 // Experiment zone: the same page opened as ?zone=exp keeps its own saved legs and settings (every saved key gets an "exp:" prefix), and makes no sound or notifications
@@ -75,6 +78,7 @@ html.exp #expBanner{display:block}
 </script>
 </head>
 <body>
+<a id="discLink" href="/discipline">Discipline tracker</a>
 <div id="cum" title="Total P&L of closed and expired positions only. Open positions are not included.">
   <div class="cl">CLOSED P&amp;L</div><div class="cv" id="cumVal">$0</div><div class="cn" id="cumN">0 trades</div>
 </div>
