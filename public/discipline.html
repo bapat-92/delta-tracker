@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discipline tracker</title>
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--text:#1b1b1a;--muted:#6b6b66;--border:#e2e1dc;--neutral:#ecebe6;
+--green:#1D9E75;--green-l:#bfe9d8;--red:#E24B4A;--red-l:#f9dede;--amber:#BA7517;--amber-l:#f8e7c6;--blue:#378ADD;--grey:#b4b2a9}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--text:#ececec;--muted:#9a9a95;--border:#333;--neutral:#2a2a2a;
+--green-l:#164d3d;--red-l:#4a1f1f;--amber-l:#4a3410;--grey:#555}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:20px;font-weight:600;margin:0}
+h2{font-size:16px;font-weight:600;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 12px}
+a{color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+.full{grid-column:1/-1}
+input,button,textarea{font:inherit;color:var(--text)}
+input[type=number],input[type=date],input[type=text],textarea{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;width:100%}
+button{background:var(--neutral);border:1px solid var(--border);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--text);color:var(--bg);border-color:var(--text)}
+.row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.row>label{flex:1;min-width:110px}
+label{font-size:13px;color:var(--muted);display:block}
+.check{display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px;margin:6px 0}
+.bar{position:relative;height:34px;border-radius:8px;overflow:hidden;margin:18px 0 4px}
+.bar .z{position:absolute;top:0;bottom:0}
+.bar .ln{position:absolute;top:0;bottom:0;width:3px;background:var(--text);opacity:.55}
+.marker{position:absolute;top:-8px;width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:10px solid var(--text);transform:translateX(-8px);transition:left .3s}
+.marker-line{position:absolute;top:0;bottom:0;width:3px;background:var(--text);transform:translateX(-1px);transition:left .3s}
+.ticks{position:relative;height:18px;font-size:12px;color:var(--muted)}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.status{margin-top:12px;padding:10px 12px;border-radius:8px;font-size:14px;background:var(--neutral)}
+.status.ok{background:var(--green-l)}
+.status.warn{background:var(--amber-l)}
+.stop{display:none;margin-top:12px;padding:16px;border-radius:10px;background:var(--red);color:#fff;text-align:center}
+.stop.on{display:block}
+.stop b{display:block;font-size:24px;letter-spacing:.5px}
+.stop .ov{margin-top:10px;font-size:13px}
+.stop input{max-width:160px;display:inline-block;background:#fff;color:#111;border:0}
+.stop button{background:#fff;color:#111;border:0}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.m{background:var(--neutral);border-radius:8px;padding:10px}
+.m small{color:var(--muted);font-size:12px;display:block}
+.m b{font-size:22px;font-weight:600}
+.cal{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:4px}
+.cal div{aspect-ratio:1;border-radius:3px;background:var(--neutral)}
+.cal .hit{background:var(--green)}.cal .under{background:var(--green-l)}.cal .broke{background:var(--red)}.cal .today{outline:2px solid var(--blue);outline-offset:1px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+svg text{fill:var(--muted);font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-weight:500}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{font-size:11px;padding:2px 8px;border-radius:99px}
+.pill.hit{background:var(--green);color:#fff}.pill.under{background:var(--green-l)}.pill.broke{background:var(--red);color:#fff}
+.x{background:none;border:0;color:var(--muted);padding:2px 6px}
+.note{font-size:12px;color:var(--muted)}
+.empty{color:var(--muted);font-size:13px;padding:20px 0;text-align:center}
+.saved{color:var(--green);font-size:13px;margin-left:8px}
+.err{color:var(--red);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Discipline tracker</h1>
+  <a href="https://delta-tracker.bapatdileep92.workers.dev/">&larr; Back to position tracker</a>
+</header>
+
+<div class="grid">
+
+  <!-- 1. Stop bar -->
+  <section class="card full">
+    <h2>1. Today's stop bar</h2>
+    <p class="sub">Update your P&amp;L for today during the session. When it reaches either stop, the page tells you to stop trading.</p>
+    <div class="row">
+      <label>Today's P&amp;L so far<input type="number" id="pnl" step="any"></label>
+      <button class="primary" id="pnlBtn">Update</button>
+    </div>
+    <div class="bar" id="bar"></div>
+    <div class="ticks" id="ticks"></div>
+    <div class="status" id="status"></div>
+    <div class="stop" id="stop">
+      <b id="stopTitle">STOP TRADING</b>
+      <span id="stopText"></span>
+      <div class="ov">To resume anyway, type OVERRIDE. It will be recorded as a broken rule for today.<br>
+        <input type="text" id="ovIn" autocomplete="off"> <button id="ovBtn">Override</button> <span class="err" id="ovErr"></span></div>
+    </div>
+  </section>
+
+  <!-- 2. Corridor -->
+  <section class="card full">
+    <h2>2. Plan corridor</h2>
+    <p class="sub">Your cumulative P&amp;L compared with your plan (the sum of each day's target). Going outside the band in either direction is a warning sign.</p>
+    <div id="corridor"></div>
+    <div class="legend">
+      <span><i style="background:var(--blue)"></i>Actual</span>
+      <span><i style="background:var(--grey)"></i>Plan</span>
+      <span><i style="background:var(--green-l)"></i>Allowed band</span>
+      <span><i style="background:var(--red)"></i>Above band</span>
+      <span><i style="background:var(--amber)"></i>Below band</span>
+    </div>
+  </section>
+
+  <!-- 3. Calendar -->
+  <section class="card">
+    <h2>3. Rule calendar</h2>
+    <p class="sub">One square per day for the last 18 weeks, Monday at the top.</p>
+    <div class="cal" id="cal"></div>
+    <div class="legend">
+      <span><i style="background:var(--green)"></i>Hit target and stopped</span>
+      <span><i style="background:var(--green-l)"></i>Under target, rules kept</span>
+      <span><i style="background:var(--red)"></i>Rule broken</span>
+      <span><i style="background:var(--neutral)"></i>No entry</span>
+    </div>
+  </section>
+
+  <!-- 4. Score -->
+  <section class="card">
+    <h2>4. Discipline score</h2>
+    <p class="sub">Measures whether you followed your rules, not how much you made.</p>
+    <div class="metrics">
+      <div class="m"><small>Current streak</small><b id="mStreak">0</b></div>
+      <div class="m"><small>Rules kept</small><b id="mPct">–</b></div>
+      <div class="m"><small>Best streak</small><b id="mBest">0</b></div>
+      <div class="m"><small>Total P&amp;L logged</small><b id="mTotal">0</b></div>
+    </div>
+    <p class="note" style="margin-top:10px">A day counts as kept only if all three are true: you stopped at the cap, you respected the loss limit, and you didn't increase position size after a loss.</p>
+  </section>
+
+  <!-- Log -->
+  <section class="card">
+    <h2>End-of-day log</h2>
+    <p class="sub">Log every trading day, including bad ones. The checkboxes are filled in from your numbers, but you confirm them.</p>
+    <div class="row">
+      <label>Date<input type="date" id="lDate"></label>
+      <label>Result<input type="number" id="lRes" step="any"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="c1"> I stopped at the profit cap</label>
+    <label class="check"><input type="checkbox" id="c2"> I respected the loss limit</label>
+    <label class="check"><input type="checkbox" id="c3"> I didn't increase size after a loss</label>
+    <label>Note<textarea id="lNote" rows="2" placeholder="What happened, and what to do differently"></textarea></label>
+    <div style="margin-top:10px"><button class="primary" id="logBtn">Save day</button><span class="saved" id="logMsg"></span></div>
+  </section>
+
+  <!-- Settings -->
+  <section class="card">
+    <h2>Rules</h2>
+    <p class="sub">Your current limits. Each logged day keeps the limits that applied that day, so you can raise the target as your plan steps up.</p>
+    <div class="row">
+      <label>Daily target (profit cap)<input type="number" id="sT" min="1" step="any"></label>
+      <label>Daily loss limit<input type="number" id="sL" min="1" step="any"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Overshoot allowed, %<input type="number" id="sTol" min="0" step="1"></label>
+      <label>Corridor band, ±%<input type="number" id="sBand" min="1" step="1"></label>
+    </div>
+    <p class="note">Overshoot: if your last trade closes a little past the target, that still counts as stopping at the cap.</p>
+    <button class="primary" id="setBtn">Save rules</button><span class="saved" id="setMsg"></span>
+  </section>
+
+  <!-- History -->
+  <section class="card full">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2>History</h2>
+      <div class="row">
+        <button id="expJson">Export backup</button>
+        <button id="expCsv">Export CSV</button>
+        <label style="flex:none"><button type="button" onclick="document.getElementById('impFile').click()">Import backup</button><input type="file" id="impFile" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+    <p class="note">Your data is saved only in this browser. Export a backup now and then, and use Import to move it to another device.</p>
+    <div id="hist"></div>
+  </section>
+
+</div>
+</div>
+
+<script>
+(function(){
+const KEY='discipline_tracker_v1';
+const $=id=>document.getElementById(id);
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fmt=n=>{n=Math.round(n*100)/100;return (n>0?'+':'')+n.toLocaleString()};
+const fmtAbs=n=>(Math.round(n*100)/100).toLocaleString();
+
+let S={settings:{target:100,loss:50,tol:10,band:15},entries:{},today:{date:todayStr(),pnl:0,locked:false,reason:'',overrides:0}};
+try{const raw=localStorage.getItem(KEY);if(raw){const p=JSON.parse(raw);S.settings=Object.assign(S.settings,p.settings||{});S.entries=p.entries||{};if(p.today)S.today=p.today}}catch(e){}
+if(S.today.date!==todayStr())S.today={date:todayStr(),pnl:0,locked:false,reason:'',overrides:0};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+function flash(el,msg){el.textContent=msg;setTimeout(()=>el.textContent='',2000)}
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)();const o=c.createOscillator(),g=c.createGain();o.frequency.value=660;o.connect(g);g.connect(c.destination);g.gain.setValueAtTime(.25,c.currentTime);o.start();o.stop(c.currentTime+.6)}catch(e){}if(navigator.vibrate)navigator.vibrate([200,100,200])}
+
+/* ---------- 1. Stop bar ---------- */
+function renderLive(){
+  const t=+S.settings.target,l=+S.settings.loss,v=+S.today.pnl;
+  const min=-l*1.3,max=t*1.4,P=x=>(Math.max(min,Math.min(max,x))-min)/(max-min)*100;
+  const zones=[[min,-l,'var(--red)'],[-l,0,'var(--red-l)'],[0,t*.8,'var(--neutral)'],[t*.8,t,'var(--green-l)'],[t,max,'var(--amber-l)']];
+  $('bar').innerHTML=zones.map(z=>`<div class="z" style="left:${P(z[0])}%;width:${P(z[1])-P(z[0])}%;background:${z[2]}"></div>`).join('')
+    +`<div class="ln" style="left:${P(-l)}%"></div><div class="ln" style="left:${P(t)}%"></div>`
+    +`<div class="marker-line" style="left:${P(v)}%"></div><div class="marker" style="left:${P(v)}%"></div>`;
+  $('ticks').innerHTML=`<span style="left:${P(-l)}%">${fmt(-l)} stop</span><span style="left:${P(0)}%">0</span><span style="left:${P(t)}%">${fmt(t)} stop</span>`;
+  const st=$('status');st.className='status';
+  if(v>=t){st.textContent=`Now ${fmt(v)}. You've reached the target.`;st.classList.add('ok')}
+  else if(v<=-l){st.textContent=`Now ${fmt(v)}. You've hit the loss limit.`}
+  else if(v>=t*.8){st.textContent=`Now ${fmt(v)}. ${fmtAbs(t-v)} to go. Don't open new positions; just manage the ones you have.`;st.classList.add('ok')}
+  else if(v<0){st.textContent=`Now ${fmt(v)}. ${fmtAbs(l+v)} left before the loss limit. Don't increase position size to win it back.`;st.classList.add('warn')}
+  else st.textContent=`Now ${fmt(v)}. ${fmtAbs(t-v)} to target, then stop.`;
+  const s=$('stop');
+  if(S.today.locked){s.classList.add('on');$('stopTitle').textContent='STOP TRADING';$('stopText').textContent=S.today.reason}else s.classList.remove('on');
+  $('pnl').value=S.today.pnl;
+}
+function updatePnl(){
+  const v=parseFloat($('pnl').value);if(isNaN(v))return;
+  if(S.today.date!==todayStr())S.today={date:todayStr(),pnl:0,locked:false,reason:'',overrides:0};
+  S.today.pnl=v;
+  const t=+S.settings.target,l=+S.settings.loss;
+  if(!S.today.locked&&(v>=t||v<=-l)){
+    S.today.locked=true;
+    S.today.reason=v>=t?`You've reached today's target of ${fmtAbs(t)}. Close the platform. The plan for today is done.`:`You've hit today's loss limit of ${fmtAbs(l)}. Close the platform. Don't try to win it back today.`;
+    beep();
+  }
+  save();renderLive();prefillLog();
+}
+$('pnlBtn').onclick=updatePnl;
+$('pnl').addEventListener('keydown',e=>{if(e.key==='Enter')updatePnl()});
+$('ovBtn').onclick=()=>{
+  if($('ovIn').value.trim().toUpperCase()!=='OVERRIDE'){$('ovErr').textContent='Type OVERRIDE to continue.';return}
+  S.today.locked=false;S.today.overrides=(S.today.overrides||0)+1;$('ovIn').value='';$('ovErr').textContent='';save();renderLive();prefillLog();
+};
+$('ovIn').addEventListener('input',()=>$('ovErr').textContent='');
+
+/* ---------- classification ---------- */
+const kept=e=>e.cap&&e.lossOk&&e.noSize;
+const cls=e=>!kept(e)?'broke':(e.result>=e.target?'hit':'under');
+const sorted=()=>Object.values(S.entries).sort((a,b)=>a.date<b.date?-1:1);
+
+/* ---------- 2. Corridor ---------- */
+function renderCorridor(){
+  const es=sorted(),box=$('corridor');
+  if(es.length<2){box.innerHTML='<div class="empty">Log at least two days to see your corridor.</div>';return}
+  const band=(+S.settings.band||15)/100;let ca=0,cp=0;
+  const pts=es.map(e=>{ca+=+e.result;cp+=+e.target;const w=Math.max(cp*band,+e.target);return{d:e.date,a:ca,p:cp,lo:cp-w,hi:cp+w}});
+  const W=900,H=240,L=50,R=10,T=10,B=26;
+  const ys=pts.flatMap(p=>[p.a,p.lo,p.hi,0]),ymin=Math.min(...ys),ymax=Math.max(...ys),yr=(ymax-ymin)||1;
+  const X=i=>L+i*(W-L-R)/(pts.length-1),Y=v=>T+(ymax-v)/yr*(H-T-B);
+  const band_=pts.map((p,i)=>`${X(i)},${Y(p.hi)}`).join(' ')+' '+pts.map((p,i)=>`${X(i)},${Y(p.lo)}`).reverse().join(' ');
+  let g='';for(let k=0;k<=4;k++){const v=ymin+yr*k/4;g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--border)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${Math.round(v).toLocaleString()}</text>`}
+  const step=Math.ceil(pts.length/8);let xl='';pts.forEach((p,i)=>{if(i%step===0||i===pts.length-1)xl+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${p.d.slice(5)}</text>`});
+  const dots=pts.map((p,i)=>{const c=p.a>p.hi?'var(--red)':p.a<p.lo?'var(--amber)':'var(--blue)';const r=(p.a>p.hi||p.a<p.lo)?4.5:2.5;return `<circle cx="${X(i)}" cy="${Y(p.a)}" r="${r}" fill="${c}"><title>${p.d}: actual ${fmtAbs(p.a)}, plan ${fmtAbs(p.p)}</title></circle>`}).join('');
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Cumulative P&L against plan with allowed band">${g}
+  <polygon points="${band_}" fill="var(--green-l)" opacity=".7"/>
+  <polyline points="${pts.map((p,i)=>`${X(i)},${Y(p.p)}`).join(' ')}" fill="none" stroke="var(--grey)" stroke-dasharray="5 4" stroke-width="1.5"/>
+  <polyline points="${pts.map((p,i)=>`${X(i)},${Y(p.a)}`).join(' ')}" fill="none" stroke="var(--blue)" stroke-width="2"/>${dots}${xl}</svg>`;
+}
+
+/* ---------- 3. Calendar ---------- */
+function renderCal(){
+  const weeks=18,now=new Date();now.setHours(0,0,0,0);
+  const dow=(now.getDay()+6)%7;const start=new Date(now);start.setDate(now.getDate()-dow-(weeks-1)*7);
+  let h='';const tdy=todayStr();
+  for(let i=0;i<weeks*7;i++){const d=new Date(start);d.setDate(start.getDate()+i);
+    const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    if(d>now){h+='<div style="visibility:hidden"></div>';continue}
+    const e=S.entries[ds];const c=e?cls(e):'';
+    h+=`<div class="${c}${ds===tdy?' today':''}" title="${ds}${e?': '+fmt(e.result)+(kept(e)?' (rules kept)':' (rule broken)'):''}"></div>`}
+  $('cal').innerHTML=h;
+}
+
+/* ---------- 4. Score ---------- */
+function renderScore(){
+  const es=sorted();let streak=0,best=0,run=0,k=0,tot=0;
+  es.forEach(e=>{tot+=+e.result;if(kept(e)){k++;run++;best=Math.max(best,run)}else run=0});
+  for(let i=es.length-1;i>=0;i--){if(kept(es[i]))streak++;else break}
+  $('mStreak').textContent=streak+(streak===1?' day':' days');
+  $('mBest').textContent=best+(best===1?' day':' days');
+  $('mPct').textContent=es.length?Math.round(k/es.length*100)+'%':'–';
+  $('mTotal').textContent=fmt(tot);
+}
+
+/* ---------- Log ---------- */
+function prefillLog(){
+  const d=$('lDate').value||todayStr();$('lDate').value=d;
+  const e=S.entries[d];
+  if(e){$('lRes').value=e.result;$('c1').checked=e.cap;$('c2').checked=e.lossOk;$('c3').checked=e.noSize;$('lNote').value=e.note||'';return}
+  const r=d===todayStr()?+S.today.pnl:0;$('lRes').value=r;autoChecks();$('c3').checked=true;$('lNote').value='';
+}
+function autoChecks(){
+  const r=parseFloat($('lRes').value)||0,t=+S.settings.target,l=+S.settings.loss,tol=(+S.settings.tol||0)/100;
+  const ov=$('lDate').value===todayStr()?(S.today.overrides||0):0;
+  $('c1').checked=r<=t*(1+tol)&&ov===0;$('c2').checked=r>=-l&&ov===0;
+}
+$('lDate').onchange=prefillLog;$('lRes').oninput=autoChecks;
+$('logBtn').onclick=()=>{
+  const d=$('lDate').value,r=parseFloat($('lRes').value);
+  if(!d||isNaN(r)){flash($('logMsg'),'Enter a date and a result.');$('logMsg').style.color='var(--red)';return}
+  const prev=S.entries[d];
+  S.entries[d]={date:d,result:r,target:prev?prev.target:+S.settings.target,loss:prev?prev.loss:+S.settings.loss,
+    cap:$('c1').checked,lossOk:$('c2').checked,noSize:$('c3').checked,note:$('lNote').value.trim(),
+    overrides:d===todayStr()?(S.today.overrides||0):(prev?prev.overrides||0:0)};
+  save();renderAll();$('logMsg').style.color='';flash($('logMsg'),'Saved');
+};
+
+/* ---------- Settings ---------- */
+function fillSettings(){$('sT').value=S.settings.target;$('sL').value=S.settings.loss;$('sTol').value=S.settings.tol;$('sBand').value=S.settings.band}
+$('setBtn').onclick=()=>{
+  const t=parseFloat($('sT').value),l=parseFloat($('sL').value),tol=parseFloat($('sTol').value),b=parseFloat($('sBand').value);
+  if(!(t>0)||!(l>0)){$('setMsg').style.color='var(--red)';flash($('setMsg'),'Target and loss limit must be above 0.');return}
+  S.settings={target:t,loss:l,tol:isNaN(tol)?0:tol,band:b>0?b:15};save();renderAll();$('setMsg').style.color='';flash($('setMsg'),'Saved');
+};
+
+/* ---------- History ---------- */
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderHist(){
+  const es=sorted().reverse();
+  if(!es.length){$('hist').innerHTML='<div class="empty">No days logged yet.</div>';return}
+  const lab={hit:'Hit and stopped',under:'Under, rules kept',broke:'Rule broken'};
+  $('hist').innerHTML=`<div style="overflow-x:auto"><table><thead><tr><th>Date</th><th class="num">Result</th><th class="num">Target</th><th class="num">Loss limit</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>`+
+  es.map(e=>{const c=cls(e);const miss=[!e.cap&&'went past cap',!e.lossOk&&'broke loss limit',!e.noSize&&'increased size',e.overrides&&`${e.overrides} override(s)`].filter(Boolean).join(', ');
+    return `<tr><td>${e.date}</td><td class="num">${fmt(e.result)}</td><td class="num">${fmtAbs(e.target)}</td><td class="num">${fmtAbs(e.loss)}</td><td><span class="pill ${c}">${lab[c]}</span>${miss?`<div class="note">${esc(miss)}</div>`:''}</td><td>${esc(e.note||'')}</td><td><button class="x" data-del="${e.date}" aria-label="Delete ${e.date}">&times;</button></td></tr>`}).join('')+'</tbody></table></div>';
+}
+$('hist').onclick=e=>{const d=e.target.getAttribute('data-del');if(d&&confirm('Delete the entry for '+d+'?')){delete S.entries[d];save();renderAll()}};
+
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('expJson').onclick=()=>download('discipline-backup-'+todayStr()+'.json',JSON.stringify({settings:S.settings,entries:S.entries},null,2),'application/json');
+$('expCsv').onclick=()=>{const rows=[['date','result','target','loss_limit','stopped_at_cap','respected_loss_limit','no_size_up','overrides','status','note']];
+  sorted().forEach(e=>rows.push([e.date,e.result,e.target,e.loss,e.cap,e.lossOk,e.noSize,e.overrides||0,cls(e),'"'+(e.note||'').replace(/"/g,'""')+'"']));
+  download('discipline-'+todayStr()+'.csv',rows.map(r=>r.join(',')).join('\n'),'text/csv')};
+$('impFile').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const p=JSON.parse(rd.result);
+  if(!p.entries)throw 0;if(!confirm('Merge '+Object.keys(p.entries).length+' days from this backup into your data?'))return;
+  Object.assign(S.entries,p.entries);if(p.settings)S.settings=Object.assign(S.settings,p.settings);save();renderAll();alert('Backup imported.')}catch(e){alert('That file is not a valid backup.')}};rd.readAsText(f);ev.target.value=''};
+
+function renderAll(){fillSettings();renderLive();renderCorridor();renderCal();renderScore();renderHist()}
+$('lDate').value=todayStr();renderAll();prefillLog();
+setInterval(()=>{if(S.today.date!==todayStr()){S.today={date:todayStr(),pnl:0,locked:false,reason:'',overrides:0};save();$('lDate').value=todayStr();renderAll();prefillLog()}},60000);
+})();
+</script>
+</body>
+</html>
