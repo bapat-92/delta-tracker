@@ -505,6 +505,8 @@ html.exp #expBanner{display:block}
     <label>When may layers start?<select id="mslafter"><option value="0">Independent of the main trade (from the hour above)</option><option value="1">Only after the main trade's entry time (any day)</option><option value="2">Only after the main trade's entry, and only on days a main trade is taken</option></select></label>
     <label>Minutes between layers on the same side<input id="mscool" type="number" min="0" step="15" value="30"></label>
     <label>Structure<select id="msstruct"><option value="bat">Inverted Batman (as set above)</option><option value="strangle">Short strangle: all combinations of the entry hours and settings below</option></select></label>
+    <label>Strangle: how to choose the short strikes<select id="msauto"><option value="0">Fixed distances from price (list below)</option><option value="1">Auto every day: the farthest strikes that still pay the target credit</option></select></label>
+    <label>Strangle: target credit (% of margin, used by "Auto")<input id="mstarget" type="number" min="0.1" step="0.1" value="1"></label>
     <label>Strangle: distance of the short strikes from price (%, one or several, e.g. 3,3.5,4,5)<input id="msdist" type="text" value="3,3.5,4,5"></label>
     <label>Strangle: wings beyond the short strikes (%, 0 = no wings, one or several, e.g. 0,1.5)<input id="mswing" type="text" value="0"></label>
     <label>Strangle: hard stop (% of capital, 0 = none)<input id="msstopx" type="number" min="0" step="5" value="50"></label>
@@ -3333,7 +3335,7 @@ $("dbgo").onclick = async () => {
         syms.forEach(x => { const m = mk(x.c, x.K, r.t0, true); if (!(m > 0)) return; const o = {strike: x.K, bid: m * (1 - spr), ask: m * (1 + spr), mark: m, delta: null, spot: r.spot, symbol: x.sym}; (x.c ? calls : puts).push(o); });
         const row = {lay: (window.msOver && window.msOver.lay && window.msOver.lay.after ? (E.layBy = E.layBy || {})[r.t0] || (E.layBy[r.t0] = msLayerDay(E, ser, byT, rs, spr, lot, step, Object.assign({}, window.msOver.lay, {h1: Math.min(window.msOver.lay.h1, (E.tx - r.t0) / 3600)}))) : E.lay), day: new Date(E.D * 1000).toISOString().slice(0, 10), sl: r.sl, t0: r.t0, spot: r.spot, settle: E.settle, n: calls.length + puts.length, failN, total: syms.length};
         if (window.msOver && window.msOver.strangle){ const ST = window.msOver.strangle;   // monthly study, short strangle grid: one result per distance and wing setting
-          for (const sd of ST.dists) for (const sw of ST.wings) results.push(Object.assign({}, row, {sd, sw}, msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, sd, sw, ST.stop)));
+          for (const sd of ST.dists) for (const sw of ST.wings) results.push(Object.assign({}, row, {sd, sw}, msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, sd, sw, ST.stop, ST.target)));
           return; }
         const best = calls.length > 2 && puts.length > 2 ? batmanSearch({calls, puts}, r.spot, {sold, bought, lot, lev, minPct, balanced: $("ibal").checked, equi: $("ieq").checked ? {tol: step} : undefined})[0] : null;
         if (!best){ row.none = true; row.why = calls.length > 2 && puts.length > 2 ? "no strike combination met the minimum profit" : "option prices missing at entry"; results.push(row); return; }
@@ -4158,15 +4160,23 @@ $("hstop").onclick = () => { hStop = true; $("hmsg").textContent += " Stopping�
 
 
 // ---------- Short strangle grid (monthly study) ----------
-function msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, dist, wing, stopX){
+function msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, dist, wing, stopX, target){
   const spot = r.spot, fl = x => Math.floor(x / step) * step, ce = x => Math.ceil(x / step) * step, find = (arr, K) => arr.find(o => o.strike === K);
-  const kc = ce(spot * (1 + dist / 100)), kp = fl(spot * (1 - dist / 100)), sc = find(calls, kc), sp = find(puts, kp);
-  if (!sc || !sp) return {none: true, why: "short strikes not priced"};
-  const L = [{c: true, K: kc, side: -1, n: sold, e: sc.bid}, {c: false, K: kp, side: -1, n: sold, e: sp.bid}], margin = sold * 2 * lot * spot / lev, k = 5000 / margin;
+  const margin = sold * 2 * lot * spot / lev, k = 5000 / margin;
+  const build = d => {                         // short strikes d % from price (and wings beyond them); null when a strike has no price
+    const kc = ce(spot * (1 + d / 100)), kp = fl(spot * (1 - d / 100)), sc = find(calls, kc), sp = find(puts, kp); if (!sc || !sp) return null;
+    const L = [{c: true, K: kc, side: -1, n: sold, e: sc.bid}, {c: false, K: kp, side: -1, n: sold, e: sp.bid}];
+    if (wing > 0){ const wc = find(calls, ce(spot * (1 + (d + wing) / 100))), wp = find(puts, fl(spot * (1 - (d + wing) / 100))); if (!wc || !wp) return null; L.push({c: true, K: wc.strike, side: 1, n: sold, e: wc.ask}, {c: false, K: wp.strike, side: 1, n: sold, e: wp.ask}); }
+    return L;
+  };
+  const credit = L => L.reduce((t, l) => t - l.side * l.e * l.n * lot - feeOpt(l.n, l.e, spot, lot), 0);
+  let L = null, dsel = dist, lowCredit = false;
+  if (target > 0){                             // auto: walk in from 15% to 0.5% (0.25% steps) and take the farthest strikes whose credit after entry fees reaches the target; if none does, take the closest ones and mark the day
+    let near = null;
+    for (let d = 15; d >= 0.5; d -= 0.25){ const T = build(d); if (!T) continue; near = {T, d}; if (credit(T) >= target / 100 * margin){ L = T; dsel = d; break; } }
+    if (!L){ if (!near) return {none: true, why: "no strangle priced"}; L = near.T; dsel = near.d; lowCredit = true; }
+  } else { L = build(dist); if (!L) return {none: true, why: "strikes not priced"}; }
   if (wing > 0){
-    const wc = find(calls, ce(spot * (1 + (dist + wing) / 100))), wp = find(puts, fl(spot * (1 - (dist + wing) / 100)));
-    if (!wc || !wp) return {none: true, why: "wing strikes not priced"};
-    L.push({c: true, K: wc.strike, side: 1, n: sold, e: wc.ask}, {c: false, K: wp.strike, side: 1, n: sold, e: wp.ask});
     const ks = L.map(l => l.K), pts = [0, ...ks, 3 * Math.max(...ks)]; let W = Infinity;
     pts.forEach(S => { const v = L.reduce((t, l) => t + l.side * ((l.c ? Math.max(S - l.K, 0) : Math.max(l.K - S, 0)) - l.e) * l.n * lot, 0); if (v < W) W = v; });
     W = -W; if (!(W > 0)) return {none: true, why: "no loss at expiry"};
@@ -4184,7 +4194,7 @@ function msStrangleDay(r, calls, puts, mk, E, rs, spr, lot, lev, sold, step, dis
   }
   let fin = -fees; L.forEach(l => { const intr = l.c ? Math.max(E.settle - l.K, 0) : Math.max(l.K - E.settle, 0); fin += l.side * (intr - l.e) * l.n * lot; if (intr > 0) fin -= settleFee(l.n * lot, intr, E.settle); });
   const low = Math.min(isFinite(minV) ? minV : fin, fin);
-  return {none: false, margin, fin, pct: fin * k / 50, lowPct: low * k / 50, fillPct: hit ? hit.pv * k / 50 : null, kc, kp, nLots: L[0].n};
+  return {none: false, margin, fin, pct: fin * k / 50, lowPct: low * k / 50, fillPct: hit ? hit.pv * k / 50 : null, dsel, lowCredit, creditPct: L.reduce((t, l) => t - l.side * l.e * l.n * lot, 0) / margin * 100, nLots: L[0].n};
 }
 function msGridSim(days, size, stopX, mode, start){      // mode 0 no stop, 1 stop exits at exactly -X%, 2 stop exits at the first check past -X% (real fill)
   let e = start, pk = start, dd = 0, stops = 0, wd = 0;
@@ -4206,8 +4216,8 @@ function msGridRender(){
   const o = $("msout"), R = msGridRows(); if (!R.length){ o.innerHTML = ""; return; }
   const stopX = window.msStopX || 0, size = window.msSize || 100;
   let h = `<p class="note"><b>Short strangle, all combinations.</b> Daily result in % of the strangle's capital (margin of the sold lots), daily compounding from ${usdB(window.msStart || 6500)} at ${size}% of full size. "Stop exact" exits at exactly -${stopX}% when the open loss reaches it; "stop filled" exits at the first 1-minute check after the loss passed it, with spread and fees, which is closer to a real fill. Without a stop the lowest point of a day is only an open loss; with wings the lots are sized so the worst case at expiry is 40% of the margin.</p>`;
-  h += `<div class="wrap"><table><thead><tr><th>Entry (h)</th><th>Short strikes from price</th><th>Wings</th><th>Days</th><th>Average day</th><th>Median day</th><th>Win rate</th><th>Worst day (at expiry)</th><th>Worst open loss</th><th>End, no stop</th><th>Stop days</th><th>End, stop exact</th><th>End, stop filled</th><th>Max drawdown (stop filled)</th></tr></thead><tbody>` +
-    R.map(g => `<tr><td>${g.hr}</td><td>${g.sd}%</td><td>${g.sw ? g.sw + "%" : "none (naked)"}</td><td>${g.n}${g.none ? ` (+${g.none} no trade)` : ""}</td><td class="${sg(g.avg)}">${f(g.avg, 2)}%</td><td>${f(g.med, 2)}%</td><td>${f(g.win, 0)}%</td><td class="l">${f(g.worst, 1)}%</td><td class="${g.lowest < -stopX && stopX ? "l" : ""}">${f(g.lowest, 1)}%</td><td>${usdB(g.s0.end)}</td><td>${g.s1.stops}</td><td><b>${usdB(g.s1.end)}</b></td><td><b>${usdB(g.s2.end)}</b></td><td class="${g.s2.dd > 60 ? "l" : ""}">${f(g.s2.dd, 0)}%</td></tr>`).join("") + `</tbody></table></div>` +
+  h += `<div class="wrap"><table><thead><tr><th>Entry (h)</th><th>Short strikes from price</th><th>Days below target credit</th><th>Wings</th><th>Days</th><th>Average day</th><th>Median day</th><th>Win rate</th><th>Worst day (at expiry)</th><th>Worst open loss</th><th>End, no stop</th><th>Stop days</th><th>End, stop exact</th><th>End, stop filled</th><th>Max drawdown (stop filled)</th></tr></thead><tbody>` +
+    R.map(g => `<tr><td>${g.hr}</td><td>${g.sd ? g.sd + "%" : "auto, avg " + f(g.days.length ? g.days.reduce((t, d) => t + (d.dsel || 0), 0) / g.days.length : 0, 1) + "%"}</td><td>${g.days.filter(d => d.low).length}</td><td>${g.sw ? g.sw + "%" : "none (naked)"}</td><td>${g.n}${g.none ? ` (+${g.none} no trade)` : ""}</td><td class="${sg(g.avg)}">${f(g.avg, 2)}%</td><td>${f(g.med, 2)}%</td><td>${f(g.win, 0)}%</td><td class="l">${f(g.worst, 1)}%</td><td class="${g.lowest < -stopX && stopX ? "l" : ""}">${f(g.lowest, 1)}%</td><td>${usdB(g.s0.end)}</td><td>${g.s1.stops}</td><td><b>${usdB(g.s1.end)}</b></td><td><b>${usdB(g.s2.end)}</b></td><td class="${g.s2.dd > 60 ? "l" : ""}">${f(g.s2.dd, 0)}%</td></tr>`).join("") + `</tbody></table></div>` +
     `<p><button type="button" id="msgridcsv">Download all combinations (summary and every day) as CSV</button></p><p class="note"><b>${esc(window.msInfo || "")}</b></p>`;
   o.innerHTML = h;
   $("msgridcsv").onclick = () => {
@@ -4220,11 +4230,11 @@ function msGridRender(){
 }
 async function msStrangleRun(a, b, hrs){
   const msg = $("msmsg"), lst = (v, lo, hi) => [...new Set(String(v).split(/[,\s]+/).filter(x => x !== "").map(Number).filter(x => !isNaN(x) && x >= lo && x <= hi))].sort((x, y) => x - y);
-  const dists = lst($("msdist").value, 0.5, 20), wings = lst($("mswing").value, 0, 10), stopX = Math.max(0, Number($("msstopx").value) || 0);
+  const auto = $("msauto").value === "1", target = auto ? Math.max(0.1, Number($("mstarget").value) || 1) : 0, dists = auto ? [0] : lst($("msdist").value, 0.5, 20), wings = lst($("mswing").value, 0, 10), stopX = Math.max(0, Number($("msstopx").value) || 0);
   if (!dists.length || !wings.length){ msg.className = "note l"; msg.textContent = "Enter at least one distance (for example 3,4) and one wing width (0 = no wings)."; return; }
   const minPct = isNaN(Number($("msminp").value)) ? 1 : Number($("msminp").value), num = (id, d) => { const x = Number($(id).value); return x > 0 ? x : d; };
   window.msStart = num("msstart", 6500); window.msSize = Math.min(100, num("mssize", 100)); window.msStopX = stopX; window.msGrid = {};
-  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} · short strikes ${dists.join(", ")}% from price · wings ${wings.join(", ")}% · hard stop ${stopX ? stopX + "% of capital" : "off"} · ${$("isold").value || "auto"} sold lots as the base size · half-spread ${$("dbspr").value}% · fees included · compounding daily from $${window.msStart} at ${window.msSize}% of full size.`;
+  window.msInfo = `Settings used: entry hours ${hrs.join(", ")} · short strikes ${auto ? `chosen every day: the farthest that still pay ${target}% of margin in credit (after fees; closest tested strikes if none does)` : dists.join(", ") + "% from price"} · wings ${wings.join(", ")}% · hard stop ${stopX ? stopX + "% of capital" : "off"} · ${$("isold").value || "auto"} sold lots as the base size · half-spread ${$("dbspr").value}% · fees included · compounding daily from $${window.msStart} at ${window.msSize}% of full size.`;
   msStop = false; $("msgo").disabled = true; $("msstop").disabled = false; msg.className = "note"; $("msout").innerHTML = "";
   const sf = $("dbfrom").value, st = $("dbto").value, sx = $("dbres").value;
   try {
@@ -4232,11 +4242,11 @@ async function msStrangleRun(a, b, hrs){
       const y = Math.floor(m / 12), mo = m % 12, d0 = new Date(Date.UTC(y, mo, 1)), d1 = new Date(Date.UTC(y, mo + 1, 0)), lab = `${y}-${String(mo + 1).padStart(2, "0")}`;
       msg.textContent = `Month ${lab} (${m - a + 1}/${b - a + 1}): downloading and testing ${hrs.length * dists.length * wings.length} combinations…`;
       $("dbfrom").value = d0.toISOString().slice(0, 10); $("dbto").value = d1.toISOString().slice(0, 10); $("dbres").value = "1m";
-      window.msOver = {hours: hrs, cap: 0, plan: 0, fetchHr: 23, lay: null, minPct, strangle: {dists, wings, stop: stopX}}; window.dbLast = null;
+      window.msOver = {hours: hrs, cap: 0, plan: 0, fetchHr: 23, lay: null, minPct, strangle: {dists, wings, stop: stopX, target}}; window.dbLast = null;
       await $("dbgo").onclick();
       (window.dbLast || []).forEach(r => {
         if (r.sd === undefined) return; const hr = Number(String(r.sl).slice(1)), key = hr + "|" + r.sd + "|" + r.sw, g = window.msGrid[key] = window.msGrid[key] || {hr, sd: r.sd, sw: r.sw, days: [], none: 0};
-        if (r.none) g.none++; else g.days.push({day: r.day, pct: r.pct, lowPct: r.lowPct, fillPct: r.fillPct});
+        if (r.none) g.none++; else g.days.push({day: r.day, pct: r.pct, lowPct: r.lowPct, fillPct: r.fillPct, dsel: r.dsel, low: r.lowCredit ? 1 : 0});
       });
       window.dbLast = null; $("dbout").innerHTML = ""; msGridRender();
     }
